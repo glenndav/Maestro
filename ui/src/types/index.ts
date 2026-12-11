@@ -66,6 +66,7 @@ export interface ModelDef {
   supports_image_edit?: boolean
   /** Uses concise natural-language edit instructions with ordered references. */
   supports_instruction_image_edit?: boolean
+  supports_image_edit_workspace?: boolean
   requires_image_reference?: boolean
   supports_image_inpaint?: boolean
   supports_image_outpaint?: boolean
@@ -1108,6 +1109,7 @@ export type StudioVideoCreateRoute = 'auto' | StudioVideoEffectiveCreateRoute
 /** User-facing Studio Image workflow. */
 export type StudioImageWorkflow =
   | 'generate'
+  | 'image_edit'
   | 'inpaint'
   | 'outpaint'
   | 'upscale'
@@ -1988,6 +1990,11 @@ export interface LlmStatus {
   device: string | null
   provider: string
   mtp_acceleration?: boolean
+  runtime?: 'wangp'
+  quantization?: string
+  context_tokens?: number
+  speculative_decoding?: 'off' | 'mtp' | 'dflash2'
+  fast_cpu_experts?: boolean
 }
 
 /** Live hardware telemetry for the sidebar status indicators.
@@ -2016,6 +2023,7 @@ export interface LlmModelOption {
   label: string
   size_hint: string
   supports_mtp?: boolean
+  cuda_only?: boolean
 }
 
 export interface AudioBeat {

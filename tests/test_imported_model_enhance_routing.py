@@ -99,6 +99,18 @@ class ImportedModelGuideTests(unittest.TestCase):
     def test_stock_ids_without_a_definition_keep_prefix_routing(self):
         self.assertTrue(self._guide("minimax_h3_fused_turbo").startswith(CONTEXT_IR_GUIDE))
 
+    def test_moss_editors_keep_the_edit_guide_under_the_shared_architecture(self):
+        # MOSS Edit registers the moss_image architecture; its moss_edit flag,
+        # not the prefix map, has to keep it off the layout guide.
+        wgp = SimpleNamespace(get_model_def=lambda model_type: {
+            "architecture": "moss_image", "moss_edit": model_type == "moss_image_edit_hq",
+        })
+        with patch.dict(sys.modules, {"wgp": wgp}):
+            self.assertTrue(get_enhance_guide("moss_image_edit_hq", "image").startswith(
+                "# MOSS Image Edit prompt enhancement"))
+            self.assertTrue(get_enhance_guide("moss_image_sft", "image").startswith(
+                "# MOSS Image prompt enhancement"))
+
 
 class ImportedModelEnhancePromptTests(unittest.TestCase):
     def _system_prompt(self, draft, prompt, model_type, **kwargs):
@@ -183,6 +195,28 @@ class ImportedModelEndpointTests(unittest.TestCase):
 
 
 class ImportedModelDirectorTests(unittest.TestCase):
+    def test_music_video_uses_scene_rules_for_imported_references(self):
+        from services.director.planners.music_video import _h3_music_reference_rules
+
+        with patch.dict(sys.modules, {"wgp": _loaded_wgp()}):
+            rules = _h3_music_reference_rules({
+                "video_model": IMPORTED_OMNI, "shot_image_policy": "direct_references",
+                "minimax_h3_references": [{"type": "image", "image_intent": "scene"}],
+            })
+        self.assertIn("SCENE PHOTO", rules)
+
+    def test_agent_and_studio_preserve_an_imported_h3_script(self):
+        from services.authoring_guides import authoring_guide_bundle
+        from services.llm_service import _enhance_dialogue_budget_instruction
+
+        bundle = authoring_guide_bundle(IMPORTED_OMNI, "video.references", {},
+                                        {"architecture": "minimax_h3_ref2va"})
+        self.assertEqual(bundle["shared_guidance"], [])
+        budget = SimpleNamespace(instruction=lambda: "default", maximum=20)
+        with patch.dict(sys.modules, {"wgp": _loaded_wgp()}):
+            text = _enhance_dialogue_budget_instruction('Alex says "Good morning."', budget, IMPORTED_OMNI)
+        self.assertIn("Preserve every supplied line", text)
+
     def test_imported_h3_skips_the_creative_third_pass(self):
         from services.director.prompt_polish import should_polish_director_video_prompts
 

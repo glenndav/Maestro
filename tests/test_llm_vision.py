@@ -15,9 +15,12 @@ rewrites it often.
 from __future__ import annotations
 
 import ast
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -35,9 +38,10 @@ class DescribeImageTests(unittest.TestCase):
 
     def setUp(self):
         # A real file, because describe_image rejects a missing path first.
-        self.image = Path(__file__).with_name("test_llm_vision_sample.png")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.image = Path(directory.name) / "sample.png"
         self.image.write_bytes(b"\x89PNG\r\n\x1a\n not a real png")
-        self.addCleanup(self.image.unlink)
 
     def _loaded(self, vision: bool):
         return mock.patch.multiple(
@@ -111,7 +115,7 @@ class StatusTests(unittest.TestCase):
 
 
 class GenerateEndpointWiringTests(unittest.TestCase):
-    """`/api/v1/llm/generate` is the only route that can carry an image.
+    """Verify image handling in `/api/v1/llm/generate`.
 
     Without the pass-through, the endpoint accepts `image_paths`, ignores
     them, and answers from the prompt alone — the same silent failure in a
@@ -145,7 +149,31 @@ class GenerateEndpointWiringTests(unittest.TestCase):
         self.assertIn("cannot accept images", self.source)
 
     def test_an_unreadable_path_is_rejected_before_the_model_loads(self):
-        self.assertIn("Image not found", self.source)
+        self.assertLess(self.source.index("_llm_image_paths"), self.source.index("_ensure_llm_loaded"))
+
+    def test_only_existing_studio_images_are_accepted(self):
+        from fastapi import HTTPException
+        functions = [node for node in ast.parse(LAUNCH.read_text(encoding="utf-8")).body
+                     if isinstance(node, ast.FunctionDef) and node.name in ("_safe_join", "_llm_image_paths")]
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            uploads = base / "uploads"
+            outputs = base / "outputs"
+            uploads.mkdir()
+            outputs.mkdir()
+            env = dict(os=os, HTTPException=HTTPException, _app_dir=directory,
+                       wgp=SimpleNamespace(server_config={"save_path": str(outputs)}))
+            exec(compile(ast.Module(body=functions, type_ignores=[]), str(LAUNCH), "exec"), env)
+            validate = env["_llm_image_paths"]
+            files = [uploads / "frame.png", outputs / "portrait.jpg", base / "private.png"]
+            for file in files:
+                file.touch()
+            self.assertEqual(validate(list(map(str, files[:2]))), [str(f.resolve()) for f in files[:2]])
+            for invalid in (str(files[0]), [str(files[2])], [str(uploads / "missing.png")],
+                            [str(uploads / ".." / "private.png")], [str(uploads / "video.mp4")], [1]):
+                with self.assertRaises(HTTPException) as caught:
+                    validate(invalid)
+                self.assertEqual(caught.exception.status_code, 400)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from ..vocal_activity import classify_vocal_intervals
 from ..music_performance import MUSIC_PERFORMANCE_RULES, PERFORMANCE_ROLES
 from ..prompt_timing import (
     music_video_visual_timing_issue,
+    music_video_single_take_issue,
     normalize_music_video_visual_timecodes,
 )
 from ..physical_continuity import (
@@ -54,7 +55,9 @@ from ..lyrics_context import lyrics_context_enabled, lyric_visual_policy
 
 
 def _h3_music_reference_rules(options: dict) -> str:
-    if not str(options.get("video_model") or "").lower().startswith("minimax_h3"):
+    from services.enhance_guides import model_architecture
+
+    if not model_architecture(options.get("video_model")).lower().startswith("minimax_h3"):
         return ""
     if options.get("shot_image_policy") != "direct_references":
         return ""
@@ -3678,11 +3681,15 @@ class MusicVideoPlanner(BasePlanner):
             for field in ("video_prompt", "ending_beat"):
                 value = row.get(field)
                 if isinstance(value, str):
-                    row[field] = normalize_music_video_visual_timecodes(value)
+                    row[field] = normalize_music_video_visual_timecodes(
+                        value, duration_seconds,
+                    )
             action_beats = row.get("action_beats")
             if isinstance(action_beats, list):
                 row["action_beats"] = [
-                    normalize_music_video_visual_timecodes(beat)
+                    normalize_music_video_visual_timecodes(
+                        beat, duration_seconds,
+                    )
                     if isinstance(beat, str) else beat
                     for beat in action_beats
                 ]
@@ -3762,7 +3769,12 @@ class MusicVideoPlanner(BasePlanner):
                 row.get("video_prompt"), duration_seconds
             )
             if timing_issue:
-                return f"clip {index + 1} {timing_issue}"
+                return f"clip {index + 1} video_prompt {timing_issue}"
+        single_take_issue = music_video_single_take_issue(
+            row.get("video_prompt"), scene_description,
+        )
+        if single_take_issue:
+            return f"clip {index + 1} video_prompt {single_take_issue}"
 
         prefix_rows = [*previous_rows, row]
         if not ignore_physical_state_ledger:

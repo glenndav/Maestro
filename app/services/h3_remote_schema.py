@@ -45,9 +45,13 @@ def structured_output_rejected(error: Exception) -> bool:
     another reason simply fails again on the unconstrained retry.
     """
 
-    if isinstance(error, InterruptedError):
+    if isinstance(error, (InterruptedError, TimeoutError)):
         return False
     message = str(error).casefold()
+    if re.search(r"\b(?:401|403|408|413|429|5\d\d) (?:client|server) error\b", message):
+        return False
+    if any(reason in message for reason in ("context_length_exceeded", "context length", "invalid api key")):
+        return False
     if any(marker in message for marker in _FORMAT_MARKERS) and any(
         marker in message for marker in _REJECTION_MARKERS
     ):
@@ -80,7 +84,7 @@ def with_remote_structured_output(
             state["enabled"] = False
             print(
                 "[MiniMax H3] Remote provider rejected strict JSON Schema; "
-                f"continuing this plan without it. ({error})"
+                "continuing this plan without it."
             )
             return generate(*args, **kwargs)
 

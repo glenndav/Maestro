@@ -130,6 +130,9 @@ def test_structured_output_rejected_true(message):
     "Connection refused",
     "schema looks fine",
     "invalid api key",
+    "401 Client Error: invalid schema credentials",
+    "400 Client Error: context_length_exceeded",
+    "429 Client Error: too many requests for json_schema",
 ])
 def test_structured_output_rejected_false(message):
     assert not structured_output_rejected(RuntimeError(message))

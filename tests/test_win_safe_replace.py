@@ -88,6 +88,21 @@ class SafeReplaceTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.folder)),
                          ["generated.media-flow.mp4", "generated.mp4"])
 
+    def test_cancel_while_waiting_keeps_original_and_stops_retrying(self):
+        with patch.object(win_safe_files, "_IS_WINDOWS", True), \
+                patch.object(win_safe_files.os, "replace", side_effect=PermissionError("busy")), \
+                patch.object(win_safe_files.os, "rename", side_effect=PermissionError("busy")), \
+                patch("time.sleep"):
+            checks = iter([None, InterruptedError("cancelled")])
+            def check():
+                failure = next(checks)
+                if failure:
+                    raise failure
+            with self.assertRaises(InterruptedError):
+                safe_replace(self.source, self.target, check_cancel=check)
+        self.assertEqual(self.target.read_bytes(), b"original")
+        self.assertEqual(self.source.read_bytes(), b"finished")
+
     @unittest.skipIf(WINDOWS, "POSIX behavior")
     def test_posix_permission_errors_are_not_retried(self):
         with patch.object(win_safe_files.os, "replace", side_effect=PermissionError(13, "denied")):

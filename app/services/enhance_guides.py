@@ -146,15 +146,12 @@ def model_architecture(model_type: str) -> str:
     model_type = str(model_type or "")
     # Do not import wgp here: it owns the application CLI parser. In Maestro
     # proper it is already loaded; isolated tools and tests keep the ID.
-    get_model_def = getattr(sys.modules.get("wgp"), "get_model_def", None)
-    if not model_type or not callable(get_model_def):
-        return model_type
     try:
-        model_def = get_model_def(model_type)
+        model_def = _registered_model_def(model_type) if model_type else {}
     except Exception:
         return model_type
     architecture = model_def.get("architecture") if isinstance(model_def, dict) else None
-    return str(architecture or model_type)
+    return str(architecture or "").strip() or model_type
 
 
 def _registered_model_def(model_type: str) -> dict:

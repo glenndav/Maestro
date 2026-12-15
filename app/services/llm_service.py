@@ -2176,6 +2176,11 @@ def load_model(
     repo_id = model_id or DEFAULT_HF_REPO
     registry_entry = MODEL_REGISTRY.get(repo_id, {})
     device = local_model_device(repo_id, device)
+    if device == "cuda":
+        # Direct writer loads and Director song writing can bypass WGP's
+        # normal model switch. Do this before acquiring the writer lock.
+        from services.ace_music_flash_runtime import release_ace_music_flash
+        release_ace_music_flash(wait=False)
     mtp_requested = (
         provider == "local"
         and mtp_acceleration is True
@@ -3519,7 +3524,9 @@ def _generate_streaming_anthropic(messages: list, max_tokens: int, temperature: 
 
 def _enhance_dialogue_budget_instruction(prompt, budget, model_type="", window_count=1) -> str:
     """Keep an automatic writing target from competing with an authored script."""
-    if not str(model_type or "").lower().startswith("minimax_h3"):
+    from services.enhance_guides import model_architecture
+
+    if not model_architecture(model_type).lower().startswith("minimax_h3"):
         return budget.instruction()
     lines = _extract_h3_quoted_dialogue(prompt)
     if not lines:

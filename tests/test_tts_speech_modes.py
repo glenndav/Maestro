@@ -97,7 +97,8 @@ class HandlerManagedDownloadTests(unittest.TestCase):
         return launch_functions(
             {"_model_weight_groups", "_handler_model_files", "_handler_files_downloaded",
              "_check_model_downloaded"},
-            {"os": os, "wgp": wgp, "_variant_group_downloaded": lambda *_args, **_kwargs: True},
+            {"os": os, "wgp": wgp, "_variant_group_downloaded": lambda *_args, **_kwargs: True,
+             "_ACE_MUSIC_MODEL": "ace_music_v1_flash"},
         )
 
     def test_handler_files_decide_readiness_when_no_urls(self):
@@ -135,6 +136,7 @@ class HandlerManagedDownloadTests(unittest.TestCase):
         api = launch_functions({"_download_model_files"}, {
             "os": os, "wgp": wgp, "check_download_cancelled": lambda: None,
             "_check_model_downloaded": lambda _model_type: True,
+            "_ACE_MUSIC_MODEL": "ace_music_v1_flash",
         })
         api["_download_model_files"]("chatterbox")
         self.assertEqual(calls, [("", "chatterbox", 0, -1)])

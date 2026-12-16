@@ -311,7 +311,8 @@ def build_router(run_codec) -> APIRouter:
     @router.patch("/api/v1/characters/{character_id}/versions/{version_id}")
     async def update_version(character_id: str, version_id: str, request: Request):
         return await edit(lambda body: library.update_character_version(
-            character_id, version_id, label=body.get("label"), notes=body.get("notes")), request)
+            character_id, version_id, label=body.get("label"), notes=body.get("notes"),
+            use_refmod=body.get("use_refmod")), request)
 
     @router.post("/api/v1/characters/{character_id}/versions/{version_id}/primary")
     async def make_primary(character_id: str, version_id: str):

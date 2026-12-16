@@ -25,6 +25,11 @@ export function characterVersions(character: SavedOmniCharacter): SavedCharacter
   }]
 }
 
+/** Whether new scenes use the version's compressed RefMod instead of its original media. */
+export function generatesFromRefmod(version: SavedCharacterVersion): boolean {
+  return Boolean(version.refmod) && version.refmod?.use_for_generation !== false
+}
+
 export function primaryCharacterVersion(character: SavedOmniCharacter): SavedCharacterVersion {
   return characterVersions(character)[0]
 }
@@ -72,7 +77,8 @@ export function characterVersionReferences(
 ): MiniMaxH3Reference[] {
   const visual = version.visual
   const name = previous?.character_name || character.name
-  const keepSettings = previous?.type === visual.type && !version.refmod
+  const refmod = generatesFromRefmod(version)
+  const keepSettings = previous?.type === visual.type && !refmod
   const references: MiniMaxH3Reference[] = [{
     id: newId(),
     type: visual.type,
@@ -83,7 +89,7 @@ export function characterVersionReferences(
     character_name: name,
     library_character_id: character.id,
     library_version_id: version.id,
-    refmod_path: version.refmod?.path,
+    refmod_path: refmod ? version.refmod?.path : undefined,
     image_intent: visual.type === 'image' ? 'identity' : undefined,
     remove_background: visual.type === 'image' ? Boolean(keepSettings && previous?.remove_background) : undefined,
     video_intent: visual.type === 'video' ? 'character' : undefined,

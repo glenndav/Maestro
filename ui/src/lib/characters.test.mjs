@@ -4,7 +4,7 @@ import { createJiti } from 'jiti'
 
 const jiti = createJiti(import.meta.url)
 const {
-  characterVersionReferences, characterVersions, primaryCharacterVersion, versionForReferences,
+  characterVersionReferences, characterVersions, generatesFromRefmod, primaryCharacterVersion, versionForReferences,
 } = await jiti.import('./characters.ts')
 
 const media = (name, extra = {}) => ({
@@ -70,4 +70,16 @@ test('switching versions keeps the name the prompt was written with', () => {
   assert.equal(visual.refmod_path, original.refmod.path)
   // An encoded RefMod cannot be background-isolated, so that setting resets.
   assert.equal(visual.remove_background, false)
+})
+
+test('a RefMod is used only when the version generates from it', () => {
+  assert.equal(generatesFromRefmod(original), true)
+  assert.equal(generatesFromRefmod(suit), false)
+  const chooseOriginal = { ...original, refmod: { ...original.refmod, use_for_generation: false } }
+  assert.equal(generatesFromRefmod(chooseOriginal), false)
+  const [visual] = characterVersionReferences(character, chooseOriginal, newId)
+  assert.equal(visual.refmod_path, undefined)
+  assert.equal(visual.path, original.visual.path)
+  const [encoded] = characterVersionReferences(character, original, newId)
+  assert.equal(encoded.refmod_path, original.refmod.path)
 })

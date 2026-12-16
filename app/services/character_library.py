@@ -13,6 +13,12 @@ overwritten: a new look or voice is copied under a new name and becomes a new
 ``index.json`` keep working.  ``version`` holds the primary's label and notes,
 and ``versions`` lists the other versions with their own media.  A secondary
 version without its own voice uses the primary's voice.
+
+A version's ``refmod`` (the compressed encode made on Export or carried by an
+import) is used for generation unless ``use_for_generation`` is false.  Export
+never turns it on, so exporting doesn't change how a character generates; the
+choice travels with the exported file.  A RefMod with no original media (its
+visual is a decoded preview) always generates from the encode.
 """
 
 from __future__ import annotations
@@ -179,6 +185,13 @@ def _refmod_file(directory: Path, record: dict) -> Path | None:
     return directory / _LEGACY_REFMOD if "version" not in record else None
 
 
+def _refmod_in_use(refmod) -> bool:
+    """Whether new scenes generate from this encode rather than the original media."""
+    if not isinstance(refmod, dict):
+        return False
+    return bool(refmod.get("preview_generated")) or refmod.get("use_for_generation") is not False
+
+
 def _public_media(character_id: str, media, slot: str, version_id: str) -> dict | None:
     if not isinstance(media, dict):
         return None
@@ -209,6 +222,8 @@ def _public_version(character_id: str, record: dict, entry: dict) -> dict:
         refmod = dict(entry["refmod"])
         refmod["path"] = str((_root() / character_id / Path(
             str(refmod.get("storage_name") or _LEGACY_REFMOD)).name).resolve())
+        refmod["use_for_generation"] = _refmod_in_use(entry["refmod"])
+        refmod["original_available"] = not refmod.get("preview_generated")
     return {"id": version_id, "label": entry.get("label") or "", "notes": entry.get("notes") or "",
             "created_at": entry.get("created_at"), "primary": entry["primary"],
             "visual": visual, "voice": voice, "voice_inherited": inherited, "refmod": refmod}
@@ -386,8 +401,14 @@ def export_character(character_id: str, *, encode_visual=None) -> Path:
 
     record = get_character(character_id)
     directory = _character_directory(character_id)
-    reference_path = _refmod_file(directory, _get_character_record(character_id))
+    stored = _get_character_record(character_id)
+    reference_path = _refmod_file(directory, stored)
     has_reference = reference_path is not None and reference_path.is_file()
+    refmod = dict(stored.get("refmod") or {})
+    if not isinstance(stored.get("refmod"), dict):
+        # A first export only adds a portable encode. The character keeps
+        # generating from its original media until someone chooses otherwise.
+        refmod["use_for_generation"] = False
     visual_path = get_character_media(character_id, "visual")
     voice_path = get_character_media(character_id, "voice")
     if visual_path is None:
@@ -422,7 +443,8 @@ def export_character(character_id: str, *, encode_visual=None) -> Path:
     extension["visual"] = embedded_media(tensors, visual_path, "maestro.visual.bytes", record["visual"]["type"])
     extension["audio"] = ([embedded_media(tensors, voice_path, "maestro.audio.0.bytes", "audio", role="voice")]
                           if voice_path else [])
-    extension["visual_is_preview"] = bool((record.get("refmod") or {}).get("preview_generated"))
+    extension["visual_is_preview"] = bool(refmod.get("preview_generated"))
+    extension["generate_from"] = "refmod" if _refmod_in_use(refmod) else "original"
     from .character_views import embed_views
     embed_views(directory, _get_character_record(character_id).get("image_views"), tensors, extension)
     metadata[CHARACTER_META] = json.dumps(extension, ensure_ascii=False)
@@ -435,7 +457,8 @@ def export_character(character_id: str, *, encode_visual=None) -> Path:
                                       else _new_media_name(directory, "reference", ".safetensors"))
         write_refmod(reference_path, {"latent": tensors["latent"]}, {REFMOD_META: metadata[REFMOD_META]})
     info = inspect_refmod(reference_path)
-    _update_character(character_id, refmod={**(record.get("refmod") or {}), "storage_name": reference_path.name,
+    refmod.pop("path", None)  # Older versions stored the public path; it is derived on read.
+    _update_character(character_id, refmod={**refmod, "storage_name": reference_path.name,
         "kind": info["refmod"]["kind"], "tokens": info["tokens"], "mode": info["refmod"].get("mode", "encode")})
     return output
 
@@ -508,6 +531,10 @@ def import_character(path: str | Path, *, name: str = "", decode_preview=None) -
                   "refmod": {"storage_name": "reference.safetensors", "kind": kind,
                              "tokens": info["tokens"], "mode": info["refmod"].get("mode", "encode"),
                              "preview_generated": not bool(visual) or extension.get("visual_is_preview") is True}}
+        if visual and extension.get("visual_is_preview") is not True and extension.get("generate_from") == "original":
+            # Generate the way the sender did. Older files carry no choice
+            # and keep using their RefMod, as they always have.
+            record["refmod"]["use_for_generation"] = False
         if image_views:
             record["image_views"] = image_views
         with _LOCK:
@@ -705,8 +732,11 @@ def update_character_details(character_id: str, *, name=None, description=None) 
     return _update_character(character_id, **changes)
 
 
-def update_character_version(character_id: str, version_id: str, *, label=None, notes=None) -> dict:
-    """Change a version's label or notes; its media never change."""
+def update_character_version(character_id: str, version_id: str, *, label=None, notes=None,
+                             use_refmod=None) -> dict:
+    """Change a version's label, notes or what it generates from; its media never change."""
+    if use_refmod is not None and not isinstance(use_refmod, bool):
+        raise ValueError("Choose whether this version generates from its RefMod.")
     if not _VERSION_ID.fullmatch(str(version_id or "")):
         raise ValueError("Character version not found.")
     with _LOCK:
@@ -714,11 +744,21 @@ def update_character_version(character_id: str, version_id: str, *, label=None, 
         stored = _stored_record(index, character_id)
         if version_id == _primary_meta(stored)["id"]:
             target = stored["version"] = _primary_meta(stored)
+            media = stored
         else:
             target = next((item for item in stored.get("versions") or []
                            if isinstance(item, dict) and item.get("id") == version_id), None)
             if target is None:
                 raise ValueError("Character version not found.")
+            media = target
+        if use_refmod is not None:
+            refmod = media.get("refmod")
+            if not isinstance(refmod, dict):
+                raise ValueError("This version has no RefMod. Export the character to make one.")
+            if not use_refmod and refmod.get("preview_generated"):
+                raise ValueError("This RefMod has no original media to generate from.")
+            refmod.pop("path", None)
+            refmod["use_for_generation"] = use_refmod
         if label is not None:
             clean_label = _clean_text(label, 80)
             if not clean_label:

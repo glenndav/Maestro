@@ -2338,7 +2338,7 @@ export function addCharacterVersion(characterId: string, params: {
   return characterEdit(`/api/v1/characters/${encodeURIComponent(characterId)}/versions`, 'POST', params)
 }
 
-export function updateCharacterVersion(characterId: string, versionId: string, changes: { label?: string; notes?: string }): Promise<SavedOmniCharacter> {
+export function updateCharacterVersion(characterId: string, versionId: string, changes: { label?: string; notes?: string; use_refmod?: boolean }): Promise<SavedOmniCharacter> {
   return characterEdit(`/api/v1/characters/${encodeURIComponent(characterId)}/versions/${encodeURIComponent(versionId)}`, 'PATCH', changes)
 }
 

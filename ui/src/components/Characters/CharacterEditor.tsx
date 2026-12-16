@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Check, Loader2, Mic, Star, Upload, UserRound, X } from 'lucide-react'
 import * as api from '../../api/client'
 import type { SavedCharacterVersion, SavedOmniCharacter } from '../../types'
-import { characterDisplayName, characterVersions, newVersionLabel } from '../../lib/characters'
+import { characterDisplayName, characterVersions, generatesFromRefmod, newVersionLabel } from '../../lib/characters'
 
 const IMAGE_RE = /\.(png|jpe?g|webp|bmp|tiff?)$/i
 const VIDEO_RE = /\.(mp4|mov|mkv|webm|avi|m4v)$/i
@@ -69,6 +69,26 @@ function VersionRow({ character, version, busy, onSaved, onError }: {
         <span className="inline-flex items-center gap-1"><Mic size={10} />{version.voice ? (version.voice_inherited ? 'Uses primary voice' : 'Own voice') : 'No voice'}</span>
         {version.refmod && <span>H3 RefMod</span>}
       </p>
+      {version.refmod && (version.refmod.original_available === false
+        ? <p className="text-[10px] text-text-muted">Generates from its H3 RefMod; there's no original media.</p>
+        : <div className="space-y-0.5">
+            <label className="flex flex-wrap items-center gap-2 text-[10px] text-text-muted">
+              <span>Generate from</span>
+              <select aria-label={`Generate ${version.label} from`} disabled={disabled}
+                value={generatesFromRefmod(version) ? 'refmod' : 'original'}
+                onChange={event => void run(() => api.updateCharacterVersion(character.id, version.id, { use_refmod: event.target.value === 'refmod' }))}
+                className="rounded-md border border-border bg-bg-primary px-1.5 py-1 text-[11px] text-text-primary disabled:opacity-50">
+                <option value="original">Original {version.visual.type === 'video' ? 'video' : 'image'}</option>
+                <option value="refmod">Compressed RefMod</option>
+              </select>
+            </label>
+            <p className="text-[10px] text-text-muted">
+              {generatesFromRefmod(version)
+                ? (version.visual.type === 'video' ? '8 still views from the first 15 seconds, so no movement.' : 'A copy up to 1,024 pixels on the long side.')
+                : (version.visual.type === 'video' ? 'Full video, including movement.' : 'Full image.')}
+              {' '}Applies when you add the character to a scene.
+            </p>
+          </div>)}
       {version.voice && !version.voice_inherited && <audio controls preload="none" src={version.voice.url}
         aria-label={`${version.label} voice preview`} className="h-8 w-full" />}
     </div>

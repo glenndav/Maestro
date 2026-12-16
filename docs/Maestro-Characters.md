@@ -53,6 +53,14 @@ long edge. Video characters use up to eight independently encoded appearance
 views sampled from the first 15 seconds; the original video is also embedded.
 These are identity references, not a cache of the video's complete motion.
 
+Exporting doesn't change how the character generates. It keeps using its
+original image or video, and the exported file carries that choice, so the
+receiving machine uses the original media too. To generate from the compressed
+encode instead, open **Edit** and set the version's **Generate from** to
+**Compressed RefMod**. Characters exported or imported before this option keep
+using their RefMod until you change it. A third-party RefMod with no original
+media always generates from its encode.
+
 Complete Maestro character imports with embedded media need no GPU encoding.
 A bare third-party RefMod needs the H3 VAE to recover its images and make a
 representative image or short gallery preview for visual-language prompting.
@@ -77,6 +85,12 @@ or from a card's **…** menu in the Reference-mode Character Library.
 - **Make primary** chooses the version used when you add the character to a
   scene. Labels and notes can be edited; the media of a saved version never
   change.
+- **Generate from** appears on a version that has an H3 RefMod. **Original
+  image/video** uses the saved media at full detail; a video keeps its
+  movement. **Compressed RefMod** uses the encode: one image up to 1,024 pixels
+  on the long side, or eight still views from a video's first 15 seconds. The
+  choice applies when you add the character to a scene. Scenes already set up
+  keep what they use until you pick the version again.
 
 Every version keeps its own files. Maestro never overwrites saved character
 media, so outputs and queued jobs that used an earlier look or voice can be

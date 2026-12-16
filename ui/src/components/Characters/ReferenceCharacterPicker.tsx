@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Mic, MoreHorizontal, Plus, Search, Trash2, UserRound, X } from 'lucide-react'
+import { Check, Mic, MoreHorizontal, Pencil, Plus, Search, Trash2, UserRound, X } from 'lucide-react'
 import type { SavedOmniCharacter } from '../../types'
 import { characterDisplayName } from '../../lib/characters'
 import { ExportCharacterButton } from './CharacterFileActions'
@@ -10,10 +10,11 @@ interface Props {
   disabled: boolean
   onAdd: (character: SavedOmniCharacter) => void
   onDelete: (character: SavedOmniCharacter) => void
+  onEdit?: (character: SavedOmniCharacter) => void
   scroll?: boolean
 }
 
-export function ReferenceCharacterPicker({ characters, addedIds, disabled, onAdd, onDelete, scroll = true }: Props) {
+export function ReferenceCharacterPicker({ characters, addedIds, disabled, onAdd, onDelete, onEdit, scroll = true }: Props) {
   const [query, setQuery] = useState('')
   const [optionsId, setOptionsId] = useState<string | null>(null)
   const optionsCard = useRef<HTMLElement>(null)
@@ -105,6 +106,10 @@ export function ReferenceCharacterPicker({ characters, addedIds, disabled, onAdd
             </button>
             {optionsOpen && <div id={`character-actions-${character.id}`} role="group" aria-label={`Actions for ${name}`}
               className="absolute inset-x-1.5 top-12 z-20 space-y-0.5 rounded-lg border border-border bg-bg-secondary p-1 shadow-xl">
+              {onEdit && <button type="button" disabled={disabled} onClick={() => { setOptionsId(null); onEdit(character) }}
+                className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-xs text-text-primary hover:bg-bg-hover disabled:opacity-40">
+                <Pencil size={13} className="shrink-0" /> Edit
+              </button>}
               <ExportCharacterButton character={character} disabled={disabled}
                 className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-xs text-text-primary hover:bg-bg-hover disabled:opacity-40" />
               <button type="button" disabled={disabled} onClick={() => { setOptionsId(null); onDelete(character) }}

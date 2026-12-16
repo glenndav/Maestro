@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Download, Loader2, Upload, Mic } from 'lucide-react'
 import * as api from '../../api/client'
 import type { SavedOmniCharacter } from '../../types'
-import { characterDisplayName } from '../../lib/characters'
+import { characterDisplayName, newVersionLabel } from '../../lib/characters'
 import { MediaUrlImportButton } from '../shared/MediaUrlImportButton'
 
 const buttonClass = 'inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[10px] text-accent-blue hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed'
@@ -96,7 +96,12 @@ export function CharacterVoiceButton({ character }: { character: SavedOmniCharac
     setError('')
     try {
       const uploaded = await api.uploadAudio(file)
-      await api.attachCharacterVoice(character.id, uploaded.path)
+      // A replacement is saved as a new primary version, so earlier outputs
+      // keep the voice they used.
+      if (character.voice) await api.addCharacterVersion(character.id, {
+        voice_path: uploaded.path, label: `New voice · ${newVersionLabel()}`, primary: true,
+      })
+      else await api.attachCharacterVoice(character.id, uploaded.path)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the voice.')
     } finally {

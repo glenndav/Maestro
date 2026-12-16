@@ -349,6 +349,8 @@ export interface MiniMaxH3Reference {
   follow_timeline?: boolean
   video_audio_role?: MiniMaxH3VideoAudioRole
   library_character_id?: string
+  /** Saved-character version whose media this reference copied. */
+  library_version_id?: string
   character_name?: string
   refmod_path?: string
   include_audio?: boolean
@@ -395,9 +397,35 @@ export interface SavedOmniCharacterMedia {
   path: string
   filename: string
   url: string
+  storage_name?: string
   thumbnail_url?: string
   duration_seconds?: number | null
   has_audio?: boolean
+}
+
+export interface SavedCharacterRefMod {
+  path: string
+  kind: 'image' | 'video'
+  tokens: number
+  mode: string
+  preview_generated?: boolean
+}
+
+export interface SavedCharacterVersionInfo {
+  id: string
+  label: string
+  notes: string
+  created_at?: number | null
+}
+
+/** One look of a saved character. Media files never change once saved. */
+export interface SavedCharacterVersion extends SavedCharacterVersionInfo {
+  primary: boolean
+  visual: SavedOmniCharacterMedia & { type: 'image' | 'video' }
+  voice?: SavedOmniCharacterMedia | null
+  /** True when this version has no voice of its own and uses the primary's. */
+  voice_inherited?: boolean
+  refmod?: SavedCharacterRefMod | null
 }
 
 export interface ViggleCharacterOptions {
@@ -441,7 +469,11 @@ export interface SavedOmniCharacter {
   voice?: SavedOmniCharacterMedia | null
   description?: string
   image_views?: CharacterImageViews
-  refmod?: { path: string; kind: 'image' | 'video'; tokens: number; mode: string; preview_generated?: boolean }
+  refmod?: SavedCharacterRefMod
+  /** Label and notes of the primary version (the one used by default). */
+  version?: SavedCharacterVersionInfo
+  /** Every version, primary first. Absent from older servers. */
+  versions?: SavedCharacterVersion[]
 }
 
 export interface TtsVoice {

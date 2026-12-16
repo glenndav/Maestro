@@ -3,6 +3,17 @@
 All notable changes to Maestro are documented here. The upstream WanGP
 pipeline's own history lives in [app/docs/CHANGELOG.md](app/docs/CHANGELOG.md).
 
+## [Unreleased]
+
+### Characters
+
+- Rename saved characters and keep versions of their look and voice. Replacing
+  a look or voice saves a new primary version and never overwrites files, so
+  earlier outputs and queued jobs re-run with the media they used. After
+  **Load settings**, **Use primary** swaps in the current version without
+  changing the prompt or other settings. **Replace voice** now works the same
+  way. See [Edit characters and versions](docs/Maestro-Characters.md#edit-characters-and-versions).
+
 ## [4.6.0] — 2026-12-14
 
 [Full v4.6.0 release notes](docs/RELEASE_NOTES_V4.6.0.md)

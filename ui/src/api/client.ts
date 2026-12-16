@@ -2312,6 +2312,40 @@ export async function attachCharacterVoice(characterId: string, voicePath: strin
   return character
 }
 
+async function characterEdit(path: string, method: string, body?: unknown): Promise<SavedOmniCharacter> {
+  const character = await characterRequest(path, body === undefined ? { method } : {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  window.dispatchEvent(new Event('maestro-characters-changed'))
+  return character
+}
+
+/** Rename a character. Earlier outputs keep the name their prompts used. */
+export function updateCharacter(characterId: string, changes: { name?: string; description?: string }): Promise<SavedOmniCharacter> {
+  return characterEdit(`/api/v1/characters/${encodeURIComponent(characterId)}`, 'PATCH', changes)
+}
+
+/** Save a new look and/or voice as a version; existing media never change. */
+export function addCharacterVersion(characterId: string, params: {
+  visual_path?: string
+  visual_type?: 'image' | 'video'
+  voice_path?: string
+  use_video_voice?: boolean
+  label?: string
+  notes?: string
+  primary: boolean
+}): Promise<SavedOmniCharacter> {
+  return characterEdit(`/api/v1/characters/${encodeURIComponent(characterId)}/versions`, 'POST', params)
+}
+
+export function updateCharacterVersion(characterId: string, versionId: string, changes: { label?: string; notes?: string }): Promise<SavedOmniCharacter> {
+  return characterEdit(`/api/v1/characters/${encodeURIComponent(characterId)}/versions/${encodeURIComponent(versionId)}`, 'PATCH', changes)
+}
+
+export function makeCharacterVersionPrimary(characterId: string, versionId: string): Promise<SavedOmniCharacter> {
+  return characterEdit(`/api/v1/characters/${encodeURIComponent(characterId)}/versions/${encodeURIComponent(versionId)}/primary`, 'POST')
+}
+
 export async function recoverCharacterImages(characterId: string, onProgress?: (message: string) => void, force = false): Promise<SavedOmniCharacter> {
   const job = await characterRequest(`/api/v1/characters/${encodeURIComponent(characterId)}/images/recover?force=${force}`, { method: 'POST' })
   return (await waitForCharacterTransfer(job, onProgress)).character

@@ -1,4 +1,4 @@
-"""Background import/export routes for portable characters and H3 RefMods."""
+"""Import/export and editing routes for portable characters and H3 RefMods."""
 from __future__ import annotations
 
 import os
@@ -271,5 +271,50 @@ def build_router(run_codec) -> APIRouter:
             return await asyncio.to_thread(library.attach_character_voice, character_id, str(body.get("voice_path") or ""))
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+
+    _missing = {"Saved character not found.", "Character version not found."}
+
+    async def edit(operation, request: Request | None = None):
+        """Run one library edit; earlier outputs keep the media they recorded."""
+        import asyncio
+        body: dict = {}
+        if request is not None:
+            try:
+                body = await request.json()
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                raise HTTPException(400, "Expected a JSON object.")
+        try:
+            return await asyncio.to_thread(operation, body)
+        except ValueError as error:
+            raise HTTPException(404 if str(error) in _missing else 400, str(error)) from error
+
+    @router.patch("/api/v1/characters/{character_id}")
+    async def update_details(character_id: str, request: Request):
+        return await edit(lambda body: library.update_character_details(
+            character_id, name=body.get("name"), description=body.get("description")), request)
+
+    @router.post("/api/v1/characters/{character_id}/versions")
+    async def add_version(character_id: str, request: Request):
+        return await edit(lambda body: library.add_character_version(
+            character_id,
+            visual_path=str(body.get("visual_path") or "") or None,
+            visual_type=str(body.get("visual_type") or "") or None,
+            voice_path=str(body.get("voice_path") or "") or None,
+            use_video_voice=body.get("use_video_voice") is True,
+            label=str(body.get("label") or ""),
+            notes=str(body.get("notes") or ""),
+            make_primary=body.get("primary", True) is not False,
+        ), request)
+
+    @router.patch("/api/v1/characters/{character_id}/versions/{version_id}")
+    async def update_version(character_id: str, version_id: str, request: Request):
+        return await edit(lambda body: library.update_character_version(
+            character_id, version_id, label=body.get("label"), notes=body.get("notes")), request)
+
+    @router.post("/api/v1/characters/{character_id}/versions/{version_id}/primary")
+    async def make_primary(character_id: str, version_id: str):
+        return await edit(lambda _: library.make_character_version_primary(character_id, version_id))
 
     return router

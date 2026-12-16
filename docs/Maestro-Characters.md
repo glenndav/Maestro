@@ -29,7 +29,10 @@ Open **Model Browser → Characters / RefMods**. Search your library or filter b
   and lists its available files with one click.
 - **Add voice / Replace voice** attaches an uploaded recording. Choose at least
   two seconds of clear speech. Imported visual-only RefMods do not acquire a
-  cloned voice automatically.
+  cloned voice automatically. A replacement is saved as a new primary version,
+  so earlier outputs keep the voice they used.
+- **Edit** renames the character and manages its versions. See
+  [Edit characters and versions](#edit-characters-and-versions).
 - **Export** downloads the portable character, including its current saved voice.
   Export and file import are also available in the Reference and Speech character
   libraries. Imports appear in all three places automatically.
@@ -53,6 +56,46 @@ These are identity references, not a cache of the video's complete motion.
 Complete Maestro character imports with embedded media need no GPU encoding.
 A bare third-party RefMod needs the H3 VAE to recover its images and make a
 representative image or short gallery preview for visual-language prompting.
+
+## Edit characters and versions
+
+Open **Edit** on a character card in **Model Browser → Characters / RefMods**,
+or from a card's **…** menu in the Reference-mode Character Library.
+
+- **Name and description** can change at any time. The character keeps its
+  identity, so earlier outputs, Face Refiner mappings and saved voices stay
+  linked. Earlier outputs and the prompt you are writing keep the name they
+  already use. Maestro warns when two characters share a name, because prompts
+  cannot tell them apart.
+- **Versions** hold different looks or voices for the same character, such as
+  a costume, hairstyle, age or a better recording. Each version has a label,
+  optional notes, an image or video, and optionally its own voice. A version
+  without its own voice uses the primary version's voice.
+- **Add a version** accepts a new look, a new voice, or both. With **Make this
+  the primary version** checked, it replaces the current look or voice and keeps
+  whatever you did not replace. Unchecked, it adds an extra look.
+- **Make primary** chooses the version used when you add the character to a
+  scene. Labels and notes can be edited; the media of a saved version never
+  change.
+
+Every version keeps its own files. Maestro never overwrites saved character
+media, so outputs and queued jobs that used an earlier look or voice can be
+re-run exactly. Earlier versions keep any H3 RefMod encode they had; a new look
+is encoded separately the first time it is exported.
+
+### Re-run an earlier output with the revised character
+
+1. Open the output and select **Load settings**. The prompt, seed and other
+   settings return unchanged.
+2. Open the character's card in **Scene references**. When it uses an earlier
+   version, a note says so. Select **Use primary**, or choose any version from
+   **Version**.
+3. Generate. Only the character's look and voice change. The scene keeps the
+   name its prompt uses, even if the character was renamed later.
+
+All versions of one character remain the same H3 Subject and speaker. A scene
+uses one version of each character. Deleting versions is not available yet;
+deleting a character still removes all of its versions.
 
 ## Recover better images
 

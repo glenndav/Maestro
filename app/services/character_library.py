@@ -4,12 +4,22 @@ The library deliberately stores copies beneath ``uploads/characters`` rather
 than remembering temporary upload paths.  A saved character can therefore be
 recalled from another browser (including a Tailscale-connected phone) without
 depending on browser-local storage.
+
+Characters can be edited without breaking earlier generations.  Saved outputs
+and queued jobs record absolute media paths, so character media files are never
+overwritten: a new look or voice is copied under a new name and becomes a new
+*version*.  The record's top-level ``visual``/``voice``/``refmod``/
+``image_views`` fields always describe the primary version, so older readers of
+``index.json`` keep working.  ``version`` holds the primary's label and notes,
+and ``versions`` lists the other versions with their own media.  A secondary
+version without its own voice uses the primary's voice.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -25,6 +35,8 @@ _THUMBNAIL_WORKERS = threading.BoundedSemaphore(2)
 _IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
 _VIDEO_EXTENSIONS = {".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"}
 _AUDIO_EXTENSIONS = {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"}
+_VERSION_ID = re.compile(r"^(?:original|v[0-9a-f]{8})$")
+_LEGACY_REFMOD = "reference.safetensors"
 
 
 def _root() -> Path:
@@ -130,41 +142,102 @@ def _extract_voice(video_path: Path, destination: Path) -> None:
         raise ValueError(f"The selected video has no usable voice track: {detail}") from error
 
 
+def _primary_meta(record: dict) -> dict:
+    """Label and notes of the primary version; never-edited records are "Original"."""
+    meta = record.get("version")
+    if isinstance(meta, dict) and _VERSION_ID.fullmatch(str(meta.get("id") or "")):
+        return {"id": meta["id"], "label": str(meta.get("label") or "Original"),
+                "notes": str(meta.get("notes") or ""),
+                "created_at": meta.get("created_at", record.get("created_at"))}
+    return {"id": "original", "label": "Original", "notes": "", "created_at": record.get("created_at")}
+
+
+def _version_entry(record: dict, version_id: str | None = None) -> dict:
+    """Return one version's own media. The primary's media live at the top level."""
+    primary = _primary_meta(record)
+    if not version_id or version_id == primary["id"]:
+        entry = {**primary, "primary": True}
+        for key in ("visual", "voice", "refmod", "image_views"):
+            entry[key] = record.get(key)
+        return entry
+    for item in record.get("versions") or []:
+        if isinstance(item, dict) and item.get("id") == version_id:
+            return {**item, "primary": False}
+    raise ValueError("Character version not found.")
+
+
+def _storage_name(media: dict, slot: str) -> str:
+    return Path(str(media.get("storage_name") or Path(str(media.get("path") or slot)).name)).name
+
+
+def _refmod_file(directory: Path, record: dict) -> Path | None:
+    """The primary version's encoded RefMod, if it has one."""
+    refmod = record.get("refmod")
+    if isinstance(refmod, dict):
+        return directory / Path(str(refmod.get("storage_name") or _LEGACY_REFMOD)).name
+    # Records that were never edited keep the original single-RefMod layout.
+    return directory / _LEGACY_REFMOD if "version" not in record else None
+
+
+def _public_media(character_id: str, media, slot: str, version_id: str) -> dict | None:
+    if not isinstance(media, dict):
+        return None
+    result = dict(media)
+    result["storage_name"] = _storage_name(media, slot)
+    result["path"] = str((_root() / character_id / result["storage_name"]).resolve())
+    # Version-specific URLs keep earlier outputs showing the media they used.
+    result["url"] = f"/api/v1/characters/{character_id}/media/{slot}?version={version_id}"
+    return result
+
+
+def _public_version(character_id: str, record: dict, entry: dict) -> dict:
+    version_id = entry["id"]
+    stamp = str(record.get("updated_at", 0))
+    thumbnail = f"/api/v1/characters/{character_id}/media/thumbnail?version={version_id}"
+    visual = _public_media(character_id, entry.get("visual"), "visual", version_id) or {}
+    visual["thumbnail_url"] = thumbnail if visual.get("type") == "video" else visual.get("url")
+    if isinstance(entry.get("image_views"), dict):
+        visual["thumbnail_url"] = f"{thumbnail}&v={stamp}"
+    voice = _public_media(character_id, entry.get("voice"), "voice", version_id)
+    inherited = False
+    if voice is None and not entry["primary"]:
+        primary_id = _primary_meta(record)["id"]
+        voice = _public_media(character_id, record.get("voice"), "voice", primary_id)
+        inherited = voice is not None
+    refmod = None
+    if isinstance(entry.get("refmod"), dict):
+        refmod = dict(entry["refmod"])
+        refmod["path"] = str((_root() / character_id / Path(
+            str(refmod.get("storage_name") or _LEGACY_REFMOD)).name).resolve())
+    return {"id": version_id, "label": entry.get("label") or "", "notes": entry.get("notes") or "",
+            "created_at": entry.get("created_at"), "primary": entry["primary"],
+            "visual": visual, "voice": voice, "voice_inherited": inherited, "refmod": refmod}
+
+
 def _public_record(record: dict) -> dict:
     result = dict(record)
     character_id = result["id"]
-    visual = dict(result["visual"])
-    visual_storage_name = str(
-        visual.get("storage_name") or Path(str(visual.get("path") or "visual")).name
-    )
-    visual["path"] = str((_root() / character_id / visual_storage_name).resolve())
-    visual["url"] = f"/api/v1/characters/{character_id}/media/visual"
-    visual["thumbnail_url"] = (f"/api/v1/characters/{character_id}/media/thumbnail"
-                               if visual.get("type") == "video" else visual["url"])
+    primary = _public_version(character_id, record, _version_entry(record))
+    result["visual"] = primary["visual"]
     if isinstance(result.get("image_views"), dict):
         views = result["image_views"]
-        version = str(result.get("updated_at", 0))
+        stamp = str(result.get("updated_at", 0))
         result["image_views"] = {
             key: value for key, value in views.items() if key not in {"items", "directory"}
         }
         result["image_views"]["items"] = [
-            {**item, "url": f"/api/v1/characters/{character_id}/images/{item['id']}?v={version}"}
+            {**item, "url": f"/api/v1/characters/{character_id}/images/{item['id']}?v={stamp}"}
             for item in views["items"]
         ]
-        visual["thumbnail_url"] = f"/api/v1/characters/{character_id}/media/thumbnail?v={version}"
-    result["visual"] = visual
     if isinstance(result.get("refmod"), dict):
-        refmod = dict(result["refmod"])
-        refmod["path"] = str((_root() / character_id / "reference.safetensors").resolve())
-        result["refmod"] = refmod
+        result["refmod"] = primary["refmod"]
     if isinstance(result.get("voice"), dict):
-        voice = dict(result["voice"])
-        voice_storage_name = str(
-            voice.get("storage_name") or Path(str(voice.get("path") or "voice")).name
-        )
-        voice["path"] = str((_root() / character_id / voice_storage_name).resolve())
-        voice["url"] = f"/api/v1/characters/{character_id}/media/voice"
-        result["voice"] = voice
+        result["voice"] = primary["voice"]
+    result["version"] = {key: primary[key] for key in ("id", "label", "notes", "created_at")}
+    result["versions"] = [primary] + [
+        _public_version(character_id, record, {**item, "primary": False})
+        for item in record.get("versions") or [] if isinstance(item, dict)
+    ]
     return result
 
 
@@ -246,8 +319,8 @@ def recover_character_images(character_id: str, *, decode_views, update=lambda _
     use_original = visual is not None and not refmod.get("preview_generated")
     # Older Maestro versions lost this flag on export. External stacked refs
     # have source=stack, whereas Maestro stores independently sampled media.
-    reference = directory / "reference.safetensors"
-    if reference.is_file():
+    reference = _refmod_file(directory, record)
+    if reference is not None and reference.is_file():
         from .refmod import inspect_refmod
         info = inspect_refmod(reference)
         if "preview_generated" not in refmod and info["refmod"].get("source") == "stack":
@@ -256,7 +329,7 @@ def recover_character_images(character_id: str, *, decode_views, update=lambda _
         update("Reading original character media…")
         producer = lambda cache: original_images(visual, record["visual"]["type"], cache, update)
     else:
-        if not reference.is_file():
+        if reference is None or not reference.is_file():
             raise ValueError("This character has no original media or RefMod to recover.")
         info, latent = load_visual_latent(reference)
         producer = lambda cache: decode_views(latent, cache, info["refmod"])
@@ -313,7 +386,8 @@ def export_character(character_id: str, *, encode_visual=None) -> Path:
 
     record = get_character(character_id)
     directory = _character_directory(character_id)
-    reference_path = directory / "reference.safetensors"
+    reference_path = _refmod_file(directory, _get_character_record(character_id))
+    has_reference = reference_path is not None and reference_path.is_file()
     visual_path = get_character_media(character_id, "visual")
     voice_path = get_character_media(character_id, "voice")
     if visual_path is None:
@@ -328,7 +402,7 @@ def export_character(character_id: str, *, encode_visual=None) -> Path:
         if original_path.parent != directory or not original_path.is_file():
             raise ValueError("This character's original voice recording is missing.")
         voice_path = original_path
-    if reference_path.is_file():
+    if has_reference:
         info, tensors = load_refmod(reference_path)
         metadata = dict(info["metadata"])
         # Older files may carry their base metadata in a sidecar.
@@ -354,8 +428,11 @@ def export_character(character_id: str, *, encode_visual=None) -> Path:
     metadata[CHARACTER_META] = json.dumps(extension, ensure_ascii=False)
     output = directory / character_filename(record["name"])
     write_refmod(output, tensors, metadata)
-    # Persist the reusable visual encode alongside the library card.
-    if not reference_path.is_file():
+    # Persist the reusable visual encode alongside the library card. Another
+    # version may own the legacy file name, so a new encode never replaces it.
+    if not has_reference:
+        reference_path = directory / (_LEGACY_REFMOD if not (directory / _LEGACY_REFMOD).exists()
+                                      else _new_media_name(directory, "reference", ".safetensors"))
         write_refmod(reference_path, {"latent": tensors["latent"]}, {REFMOD_META: metadata[REFMOD_META]})
     info = inspect_refmod(reference_path)
     _update_character(character_id, refmod={**(record.get("refmod") or {}), "storage_name": reference_path.name,
@@ -447,16 +524,226 @@ def import_character(path: str | Path, *, name: str = "", decode_preview=None) -
 
 @_file_operation
 def attach_character_voice(character_id: str, voice_path: str) -> dict:
+    """Add a first voice, or save a replacement voice as a new primary version."""
+    record = _get_character_record(character_id)
+    if isinstance(record.get("voice"), dict):
+        # Earlier outputs keep the voice they used; the new one becomes primary.
+        return add_character_version(character_id, voice_path=voice_path)
     source = _source_path(voice_path, _AUDIO_EXTENSIONS)
-    get_character(character_id)
     duration = _probe_duration(source)
     if duration is None or duration < 2:
         raise ValueError("Choose at least two seconds of readable voice audio.")
-    destination = _character_directory(character_id) / ("voice" + source.suffix.lower())
+    directory = _character_directory(character_id)
+    destination = directory / ("voice" + source.suffix.lower())
+    if destination.exists() and source != destination:
+        destination = directory / _new_media_name(directory, "voice", source.suffix.lower())
     if source != destination:
         shutil.copy2(source, destination)
     return _update_character(character_id, voice={"storage_name": destination.name,
         "filename": source.name, "duration_seconds": duration})
+
+
+def _new_media_name(directory: Path, prefix: str, suffix: str) -> str:
+    while True:
+        name = f"{prefix}-{uuid.uuid4().hex[:8]}{suffix}"
+        if not (directory / name).exists():
+            return name
+
+
+def _clean_text(value, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _stored_record(index: dict, character_id: str) -> dict:
+    record = next((r for r in index["characters"] if isinstance(r, dict) and r.get("id") == character_id), None)
+    if record is None:
+        raise ValueError("Saved character not found.")
+    return record
+
+
+def _promote(record: dict, version_id: str) -> None:
+    """Swap a secondary version into the top-level (primary) fields."""
+    primary = _primary_meta(record)
+    if version_id == primary["id"]:
+        return
+    versions = [item for item in record.get("versions") or [] if isinstance(item, dict)]
+    chosen = next((item for item in versions if item.get("id") == version_id), None)
+    if chosen is None:
+        raise ValueError("Character version not found.")
+    demoted = dict(primary)
+    for key in ("visual", "voice", "refmod", "image_views"):
+        if record.get(key) is not None or key in {"visual", "voice"}:
+            demoted[key] = record.get(key)
+    record["visual"] = chosen["visual"]
+    # A version that used the primary's voice keeps that voice as primary.
+    record["voice"] = chosen.get("voice") if isinstance(chosen.get("voice"), dict) else record.get("voice")
+    for key in ("refmod", "image_views"):
+        if chosen.get(key) is not None:
+            record[key] = chosen[key]
+        else:
+            record.pop(key, None)
+    record["version"] = {key: chosen.get(key) for key in ("id", "label", "notes", "created_at")}
+    record["versions"] = [demoted] + [item for item in versions if item is not chosen]
+
+
+@_file_operation
+def add_character_version(
+    character_id: str,
+    *,
+    visual_path: str | None = None,
+    visual_type: str | None = None,
+    voice_path: str | None = None,
+    use_video_voice: bool = False,
+    label: str = "",
+    notes: str = "",
+    make_primary: bool = True,
+) -> dict:
+    """Save a new look and/or voice without changing any existing media file.
+
+    ``make_primary`` is a replacement: the new version becomes the default and
+    keeps the primary's look or voice for whatever was not replaced. Otherwise
+    it is an extra look, and with no voice of its own it uses the primary's.
+    """
+    record = _get_character_record(character_id)
+    directory = _character_directory(character_id)
+    kind = str(visual_type or "").strip().lower() if visual_path else ""
+    if visual_path and kind not in {"image", "video"}:
+        raise ValueError("A character look needs an image or video reference.")
+    if use_video_voice and kind != "video":
+        raise ValueError("Only a new video look can supply its own voice.")
+    if not visual_path and not voice_path:
+        raise ValueError("Choose a new look or voice for this version.")
+    visual_source = _source_path(
+        visual_path, _IMAGE_EXTENSIONS if kind == "image" else _VIDEO_EXTENSIONS
+    ) if visual_path else None
+    voice_source = _source_path(voice_path, _AUDIO_EXTENSIONS) if voice_path else None
+    primary = _version_entry(record)
+    created: list[Path] = []
+    try:
+        version: dict = {}
+        if visual_source is not None:
+            visual_name = _new_media_name(directory, "visual", visual_source.suffix.lower())
+            visual_destination = directory / visual_name
+            shutil.copy2(visual_source, visual_destination)
+            created.append(visual_destination)
+            duration = _probe_duration(visual_destination) if kind == "video" else None
+            if kind == "video" and duration is not None and duration < 2.0:
+                raise ValueError(
+                    f"The character video is {duration:.2f}s; MiniMax H3 Omni requires at least 2 seconds."
+                )
+            version["visual"] = {
+                "type": kind, "storage_name": visual_name, "filename": visual_source.name,
+                "duration_seconds": duration,
+                "has_audio": _video_has_audio(visual_destination) if kind == "video" else False,
+            }
+        else:
+            # Same appearance: share its files and any existing encode.
+            version["visual"] = dict(primary["visual"])
+            for key in ("refmod", "image_views"):
+                if isinstance(primary.get(key), dict):
+                    version[key] = dict(primary[key])
+        voice = None
+        if voice_source is not None:
+            voice_name = _new_media_name(directory, "voice", voice_source.suffix.lower())
+            shutil.copy2(voice_source, directory / voice_name)
+            created.append(directory / voice_name)
+            duration = _probe_duration(directory / voice_name)
+            if duration is None or duration < 2:
+                raise ValueError("Choose at least two seconds of readable voice audio.")
+            voice = {"storage_name": voice_name, "filename": voice_source.name, "duration_seconds": duration}
+        elif use_video_voice:
+            voice_name = _new_media_name(directory, "voice", ".wav")
+            created.append(directory / voice_name)
+            _extract_voice(directory / version["visual"]["storage_name"], directory / voice_name)
+            duration = _probe_duration(directory / voice_name)
+            if duration is not None and duration < 2.0:
+                raise ValueError(
+                    f"The voice reference is {duration:.2f}s; MiniMax H3 Omni requires at least 2 seconds."
+                )
+            voice = {"storage_name": voice_name, "filename": f"{record['name']} voice.wav",
+                     "duration_seconds": duration}
+        elif make_primary and isinstance(primary.get("voice"), dict):
+            voice = dict(primary["voice"])
+        version["voice"] = voice
+        with _LOCK:
+            index = _load_index()
+            stored = _stored_record(index, character_id)
+            existing = {_primary_meta(stored)["id"]} | {
+                item.get("id") for item in stored.get("versions") or [] if isinstance(item, dict)
+            }
+            version_id = next(candidate for candidate in iter(lambda: f"v{uuid.uuid4().hex[:8]}", None)
+                              if candidate not in existing)
+            version.update(id=version_id, created_at=time.time(),
+                           label=_clean_text(label, 80) or f"Version {len(existing) + 1}",
+                           notes=_clean_text(notes, 1000))
+            stored["version"] = _primary_meta(stored)
+            stored["versions"] = [item for item in stored.get("versions") or [] if isinstance(item, dict)]
+            stored["versions"].append(version)
+            if make_primary:
+                _promote(stored, version_id)
+            stored["updated_at"] = time.time()
+            _save_index(index)
+            return _public_record(stored)
+    except Exception:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def update_character_details(character_id: str, *, name=None, description=None) -> dict:
+    """Rename a character. Earlier outputs keep the name their prompts used."""
+    changes = {}
+    if name is not None:
+        clean_name = _clean_text(name, 120)
+        if not clean_name:
+            raise ValueError("Give this character a name.")
+        changes["name"] = clean_name
+    if description is not None:
+        changes["description"] = str(description or "").strip()[:4000]
+    if not changes:
+        return get_character(character_id)
+    return _update_character(character_id, **changes)
+
+
+def update_character_version(character_id: str, version_id: str, *, label=None, notes=None) -> dict:
+    """Change a version's label or notes; its media never change."""
+    if not _VERSION_ID.fullmatch(str(version_id or "")):
+        raise ValueError("Character version not found.")
+    with _LOCK:
+        index = _load_index()
+        stored = _stored_record(index, character_id)
+        if version_id == _primary_meta(stored)["id"]:
+            target = stored["version"] = _primary_meta(stored)
+        else:
+            target = next((item for item in stored.get("versions") or []
+                           if isinstance(item, dict) and item.get("id") == version_id), None)
+            if target is None:
+                raise ValueError("Character version not found.")
+        if label is not None:
+            clean_label = _clean_text(label, 80)
+            if not clean_label:
+                raise ValueError("Give this version a label.")
+            target["label"] = clean_label
+        if notes is not None:
+            target["notes"] = _clean_text(notes, 1000)
+        stored["updated_at"] = time.time()
+        _save_index(index)
+        return _public_record(stored)
+
+
+@_file_operation
+def make_character_version_primary(character_id: str, version_id: str) -> dict:
+    """Make a version the default for new scenes; earlier outputs are unchanged."""
+    if not _VERSION_ID.fullmatch(str(version_id or "")):
+        raise ValueError("Character version not found.")
+    with _LOCK:
+        index = _load_index()
+        stored = _stored_record(index, character_id)
+        stored["version"] = _primary_meta(stored)
+        _promote(stored, version_id)
+        stored["updated_at"] = time.time()
+        _save_index(index)
+        return _public_record(stored)
 
 
 def create_character(
@@ -545,9 +832,10 @@ def create_character(
         raise
 
 
-def get_character_media(character_id: str, slot: str) -> Path | None:
+def get_character_media(character_id: str, slot: str, version_id: str | None = None) -> Path | None:
+    """Resolve a version's media file; ``version_id`` defaults to the primary."""
     if slot == "thumbnail":
-        return _character_thumbnail(character_id)
+        return _character_thumbnail(character_id, version_id)
     if slot not in {"visual", "voice"}:
         return None
     with _LOCK:
@@ -558,13 +846,18 @@ def get_character_media(character_id: str, slot: str) -> Path | None:
             ),
             None,
         )
-    media = record.get(slot) if isinstance(record, dict) else None
+    if not isinstance(record, dict):
+        return None
+    try:
+        entry = _version_entry(record, version_id)
+    except ValueError:
+        return None
+    media = entry.get(slot)
+    if slot == "voice" and not isinstance(media, dict) and not entry["primary"]:
+        media = record.get("voice")  # Secondary versions use the primary's voice.
     if not isinstance(media, dict):
         return None
-    storage_name = str(
-        media.get("storage_name") or Path(str(media.get("path") or slot)).name
-    )
-    candidate = (_root() / character_id / storage_name).resolve()
+    candidate = (_root() / character_id / _storage_name(media, slot)).resolve()
     try:
         candidate.relative_to(_root())
     except ValueError:
@@ -572,7 +865,7 @@ def get_character_media(character_id: str, slot: str) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-def _character_thumbnail(character_id: str) -> Path | None:
+def _character_thumbnail(character_id: str, version_id: str | None = None) -> Path | None:
     """Cache a small still for mobile browsers that do not preload video frames."""
     try:
         directory = _character_directory(character_id)
@@ -581,19 +874,24 @@ def _character_thumbnail(character_id: str) -> Path | None:
     # Share the character's lock with export/delete so a thumbnail cannot
     # recreate a removed directory or race a media update.
     with _FILE_LOCKS[hash(character_id) % len(_FILE_LOCKS)]:
-        record = _get_character_record(character_id)
-        if record.get("image_views"):
+        try:
+            entry = _version_entry(_get_character_record(character_id), version_id)
+        except ValueError:
+            return None
+        if entry.get("image_views"):
             from .character_views import view_path
             try:
-                return view_path(directory, record["image_views"], record["image_views"]["cover_id"])
+                return view_path(directory, entry["image_views"], entry["image_views"]["cover_id"])
             except ValueError:
                 pass  # Missing caches can be recovered; keep the old preview usable.
-        source = get_character_media(character_id, "visual")
+        source = get_character_media(character_id, "visual", version_id)
         if source is None:
             return None
         if source.suffix.lower() in _IMAGE_EXTENSIONS:
             return source
-        thumbnail = directory / "thumbnail.jpg"
+        # One cached still per video file, so switching versions never shows
+        # another version's frame.
+        thumbnail = directory / ("thumbnail.jpg" if source.stem == "visual" else f"thumbnail-{source.stem}.jpg")
         if thumbnail.is_file() and thumbnail.stat().st_mtime_ns >= source.stat().st_mtime_ns:
             return thumbnail
         temporary = directory / f"thumbnail-{uuid.uuid4().hex}.jpg"

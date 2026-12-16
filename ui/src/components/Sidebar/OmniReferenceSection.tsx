@@ -7,11 +7,14 @@ import { useStore } from '../../stores/useStore'
 import { readPersistentDisclosure, writePersistentDisclosure } from '../../lib/persistentDisclosure'
 import { ImportCharacterButton } from '../Characters/CharacterFileActions'
 import { ReferenceCharacterPicker } from '../Characters/ReferenceCharacterPicker'
-import { characterDisplayName } from '../../lib/characters'
+import { CharacterEditor } from '../Characters/CharacterEditor'
+import {
+  characterDisplayName, characterVersionReferences, characterVersions, primaryCharacterVersion, versionForReferences,
+} from '../../lib/characters'
 import { CharacterToolbarItem, SidebarDialog } from './SidebarPanels'
 import { MediaAddTile, MediaInputCard } from './MediaInputCard'
 import { GalleryInput } from '../shared/GalleryInput'
-import type { MiniMaxH3AudioIntent, MiniMaxH3Reference, MiniMaxH3ReferenceType, MiniMaxH3VideoAudioRole, ModelOptions, SavedOmniCharacter } from '../../types'
+import type { MiniMaxH3AudioIntent, MiniMaxH3Reference, MiniMaxH3ReferenceType, MiniMaxH3VideoAudioRole, ModelOptions, SavedCharacterVersion, SavedOmniCharacter } from '../../types'
 
 const IMAGE_RE = /\.(png|jpe?g|webp|bmp|tiff?)$/i
 const VIDEO_RE = /\.(mp4|mov|mkv|webm|avi|m4v)$/i
@@ -174,6 +177,7 @@ export function OmniReferenceSection({
   const [characterVoice, setCharacterVoice] = useState<File | null>(null)
   const [useVideoVoice, setUseVideoVoice] = useState(false)
   const [savingCharacter, setSavingCharacter] = useState(false)
+  const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null)
 
   useEffect(() => {
     if (scope !== 'director' || !directorVideoModel) return
@@ -355,40 +359,11 @@ export function OmniReferenceSection({
     const currentCharacterReferences = current.filter(
       reference => reference.library_character_id === character.id && reference.image_intent !== 'object',
     )
-    const additions: MiniMaxH3Reference[] = []
-    if (!currentCharacterReferences.some(reference => reference.type !== 'audio')) additions.push({
-      id: newId(),
-      type: character.visual.type,
-      path: character.visual.path,
-      filename: character.visual.filename,
-      url: character.visual.url,
-      role: character.name,
-      character_name: character.name,
-      library_character_id: character.id,
-      refmod_path: character.refmod?.path,
-      image_intent: character.visual.type === 'image' ? 'identity' : undefined,
-      remove_background: character.visual.type === 'image' ? false : undefined,
-      video_intent: character.visual.type === 'video' ? 'character' : undefined,
-      follow_timeline: character.visual.type === 'video' ? false : undefined,
-      duration_seconds: character.visual.duration_seconds ?? null,
-      has_audio: character.visual.type === 'video' ? Boolean(character.visual.has_audio) : undefined,
-      include_audio: character.visual.type === 'video' ? false : undefined,
-    })
-    if (character.voice && !currentCharacterReferences.some(reference => reference.type === 'audio')) {
-      additions.push({
-        id: newId(),
-        type: 'audio',
-        path: character.voice.path,
-        filename: character.voice.filename,
-        url: character.voice.url,
-        role: character.name,
-        character_name: character.name,
-        library_character_id: character.id,
-        audio_intent: 'voice',
-        duration_seconds: character.voice.duration_seconds ?? null,
-        has_audio: true,
-      })
-    }
+    // New scenes use the primary version; the reference records which one.
+    const additions = characterVersionReferences(character, primaryCharacterVersion(character), newId)
+      .filter(reference => !currentCharacterReferences.some(existing => (
+        (existing.type === 'audio') === (reference.type === 'audio')
+      )))
     if (additions.length === 0) return true
     current.splice(insertAt, 0, ...additions)
     const counts = referenceCounts(current)
@@ -404,6 +379,26 @@ export function OmniReferenceSection({
     setError('')
     update(current)
     return true
+  }
+
+  /** Swap one character's media to another saved version, keeping its name. */
+  const switchCharacterVersion = (character: SavedOmniCharacter, version: SavedCharacterVersion) => {
+    const current = [...currentReferences()]
+    const indexes = current.flatMap((reference, index) => (
+      reference.library_character_id === character.id && reference.image_intent !== 'object' ? [index] : []
+    ))
+    if (indexes.length === 0) return
+    const previous = current.find((reference, index) => indexes.includes(index) && reference.type !== 'audio')
+    const replacement = characterVersionReferences(character, version, newId, previous)
+    const next = current.filter((_, index) => !indexes.includes(index))
+    next.splice(indexes[0], 0, ...replacement)
+    const counts = referenceCounts(next)
+    if (counts.total > limits.total || counts.image > limits.image || counts.video > limits.video || counts.audio > limits.audio) {
+      setError(`This version of ${characterDisplayName(character.name)} would exceed this model's Omni reference limits.`)
+      return
+    }
+    setError('')
+    update(next)
   }
 
   const saveCharacter = async () => {
@@ -592,11 +587,50 @@ export function OmniReferenceSection({
     ;[ordered[itemIndex], ordered[target]] = [ordered[target], ordered[itemIndex]]
     update(ordered.flatMap(item => item.kind === 'character' ? item.entries.map(entry => entry.reference) : [item.reference]))
   }
+  const editingCharacter = characters.find(character => character.id === editingCharacterId)
   const addedCharacterIds = characters.filter(character => {
     const bound = references.filter(reference => reference.library_character_id === character.id && reference.image_intent !== 'object')
     return bound.some(reference => reference.type !== 'audio')
       && (!character.voice || bound.some(reference => reference.type === 'audio'))
   }).map(character => character.id)
+
+  /** Look picker for a saved character; restored outputs keep their version until changed. */
+  const characterVersionFields = (item: Extract<ActiveReferenceItem, { kind: 'character' }>) => {
+    const character = characters.find(candidate => candidate.id === item.characterId)
+    if (!character) return null
+    const versions = characterVersions(character)
+    const primary = versions[0]
+    const inUse = versionForReferences(character, item.entries.map(entry => entry.reference))
+    const name = characterDisplayName(character.name)
+    const sceneName = item.entries.find(entry => entry.reference.type !== 'audio')?.reference.character_name
+    return <div className="space-y-1.5">
+      {sceneName && sceneName !== character.name && <p className="text-[11px] text-text-muted">
+        Called “{sceneName}” in this scene, the name its prompt uses. New scenes use “{character.name}”.
+      </p>}
+      {versions.length > 1 && <label className="flex items-center gap-2 text-[11px]">
+        <span className="shrink-0">Version</span>
+        <select aria-label={`${name} version`} value={inUse?.id ?? ''} disabled={disabled}
+          onChange={event => {
+            const version = versions.find(candidate => candidate.id === event.target.value)
+            if (version) switchCharacterVersion(character, version)
+          }}
+          className="min-h-9 w-full min-w-0 rounded-lg border border-border bg-bg-primary px-2 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent-blue disabled:opacity-50">
+          {!inUse && <option value="">Earlier saved media</option>}
+          {versions.map(version => <option key={version.id} value={version.id}>{version.label}{version.primary ? ' (primary)' : ''}</option>)}
+        </select>
+      </label>}
+      {inUse?.notes && <p className="text-[11px] text-text-muted">{inUse.notes}</p>}
+      {inUse?.primary !== true && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-indicator-warning/10 px-2 py-1.5 text-[11px] text-text-secondary">
+        <span>This isn't {name}'s primary version.</span>
+        <button type="button" disabled={disabled} onClick={() => switchCharacterVersion(character, primary)}
+          className="rounded-md border border-border px-2 py-1 text-accent-blue hover:bg-bg-hover disabled:opacity-40">
+          Use primary ({primary.label})
+        </button>
+      </div>}
+      <button type="button" disabled={disabled} onClick={() => setEditingCharacterId(character.id)}
+        className="text-[11px] text-accent-blue hover:underline disabled:opacity-40">Edit character…</button>
+    </div>
+  }
 
   const referenceFields = (item: ActiveReferenceItem) => {
     const fieldClass = 'min-h-9 w-full min-w-0 rounded-lg border border-border bg-bg-primary px-2 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-blue disabled:opacity-50'
@@ -609,6 +643,7 @@ export function OmniReferenceSection({
           {voiceEntry && <span className="flex items-center gap-1"><FileAudio size={12} /> Voice reference</span>}
         </div>
         <p className="text-[11px] text-text-muted">{item.entries.map(entry => labels[entry.index]).join(' + ')} · Linked to this saved character</p>
+        {characterVersionFields(item)}
         {visualEntry?.reference.refmod_path && <p className="text-[11px] text-text-muted">Uses the saved H3 RefMod appearance.</p>}
         {visualEntry?.reference.type === 'video' && !visualEntry.reference.refmod_path && <label
           className="flex min-h-8 cursor-pointer items-center gap-2 text-[11px]"
@@ -810,7 +845,8 @@ export function OmniReferenceSection({
               Choose who appears in your scene. Their saved voice comes with them.
             </p>
             <ReferenceCharacterPicker characters={characters} addedIds={addedCharacterIds} disabled={disabled} scroll={false}
-              onAdd={addCharacter} onDelete={character => void removeCharacter(character)} />
+              onAdd={addCharacter} onDelete={character => void removeCharacter(character)}
+              onEdit={character => setEditingCharacterId(character.id)} />
             {scope === 'studio' && <button type="button" onClick={() => { setLibraryOpen(false); window.dispatchEvent(new Event('maestro-open-finishing')) }}
               className="min-h-10 w-full rounded-lg border border-border px-3 text-left text-xs text-text-secondary hover:bg-bg-hover">Face refinement & character mapping…</button>}
             <div className="grid grid-cols-2 gap-2 border-t border-border pt-3">
@@ -920,8 +956,12 @@ export function OmniReferenceSection({
               const subtitle = item.kind === 'character'
                 ? `${item.entries.map(entry => labels[entry.index]).join(' + ')}${item.entries.some(entry => entry.reference.type === 'audio') ? ' · Voice' : ''}`
                 : reference?.role || reference?.filename
+              // Show the version this scene uses, which may not be the primary.
+              const versionInUse = character && item.kind === 'character'
+                ? versionForReferences(character, item.entries.map(entry => entry.reference)) : null
               const preview = item.kind === 'character'
-                ? character?.visual.thumbnail_url || (reference?.type === 'image' ? reference.url : `/api/v1/characters/${encodeURIComponent(item.characterId)}/media/thumbnail`)
+                ? versionInUse?.visual.thumbnail_url
+                  || (reference?.type === 'image' ? reference.url : `/api/v1/characters/${encodeURIComponent(item.characterId)}/media/thumbnail`)
                 : reference?.type === 'image' ? reference.url : undefined
               return <MediaInputCard key={key} title={itemTitle(item)} subtitle={subtitle} disabled={disabled}
                 kind={reference?.type || 'image'} mediaUrl={reference?.url} preview={preview}
@@ -992,6 +1032,8 @@ export function OmniReferenceSection({
       )}
 
       {error && <p className="text-[9px] text-indicator-error">{error}</p>}
+      {editingCharacter && <CharacterEditor character={editingCharacter} characters={characters}
+        onClose={() => setEditingCharacterId(null)} />}
     </section>
   )
 }

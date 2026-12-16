@@ -11327,11 +11327,11 @@ def delete_saved_character(character_id: str):
 
 
 @api.get("/api/v1/characters/{character_id}/media/{slot}")
-def serve_saved_character_media(character_id: str, slot: str):
+def serve_saved_character_media(character_id: str, slot: str, version: str | None = None):
     from services.character_library import get_character_media
     from services.win_safe_files import share_delete_file_response
 
-    media_path = get_character_media(character_id, slot)
+    media_path = get_character_media(character_id, slot, version)
     if media_path is None:
         raise HTTPException(status_code=404, detail="Saved character media not found")
     return share_delete_file_response(str(media_path))

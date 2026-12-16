@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Loader2, Pencil, RefreshCw, Search, Trash2 } from 'lucide-react'
 import * as api from '../../api/client'
 import type { SavedOmniCharacter } from '../../types'
 import { useStore } from '../../stores/useStore'
-import { characterDisplayName } from '../../lib/characters'
+import { characterDisplayName, characterVersions } from '../../lib/characters'
 import { CharacterVoiceButton, ExportCharacterButton, ImportCharacterButton } from './CharacterFileActions'
 import { CharacterImagesButton } from './CharacterImages'
+import { CharacterEditor } from './CharacterEditor'
 
 const REFMOD_COLLECTION_URL = 'https://huggingface.co/malcolmrey/minimaxh3/tree/main'
 
@@ -24,6 +25,8 @@ export function CharacterBrowser() {
   const [message, setMessage] = useState('')
   const [remoteError, setRemoteError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editing = characters.find(character => character.id === editingId)
   const refresh = useCallback(() => {
     setLoading(true)
     setError('')
@@ -169,14 +172,21 @@ export function CharacterBrowser() {
               {confirmDelete === character.id ? 'Confirm delete' : <Trash2 size={12} />}
             </button>
           </div>
-          <p className="text-[10px] text-text-muted">{character.refmod ? 'H3 RefMod' : 'Saved reference'} · {character.voice ? 'With voice' : 'No voice'}</p>
+          <p className="text-[10px] text-text-muted">{character.refmod ? 'H3 RefMod' : 'Saved reference'} · {character.voice ? 'With voice' : 'No voice'}{characterVersions(character).length > 1 ? ` · ${characterVersions(character).length} versions` : ''}</p>
           <CharacterImagesButton character={character} />
           {character.description && <p className="text-[11px] text-text-secondary line-clamp-3 break-words">{character.description}</p>}
           {character.voice && <audio key={character.updated_at} controls preload="none" src={character.voice.url} aria-label={`${characterDisplayName(character.name)} voice preview`} className="w-full h-8" />}
-          <div className="flex flex-wrap items-start gap-2"><ExportCharacterButton character={character} /><CharacterVoiceButton character={character} /></div>
+          <div className="flex flex-wrap items-start gap-2">
+            <button type="button" onClick={() => setEditingId(character.id)} aria-label={`Edit ${characterDisplayName(character.name)}`}
+              className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[10px] text-accent-blue hover:bg-bg-hover">
+              <Pencil size={11} /> Edit
+            </button>
+            <ExportCharacterButton character={character} /><CharacterVoiceButton character={character} />
+          </div>
         </div>
       </article>)}
     </div>
   </div>
+  {editing && <CharacterEditor character={editing} characters={characters} onClose={() => setEditingId(null)} />}
   </section>
 }

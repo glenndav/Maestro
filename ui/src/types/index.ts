@@ -407,6 +407,10 @@ export interface SavedCharacterRefMod {
   tokens: number
   mode: string
   preview_generated?: boolean
+  /** False when new scenes use the original media; older servers omit it (RefMod in use). */
+  use_for_generation?: boolean
+  /** False for a RefMod whose visual is only a decoded preview. */
+  original_available?: boolean
 }
 
 export interface SavedCharacterVersionInfo {

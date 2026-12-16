@@ -14,6 +14,10 @@ pipeline's own history lives in [app/docs/CHANGELOG.md](app/docs/CHANGELOG.md).
   changing the prompt or other settings. **Replace voice** now works the same
   way. Face Refiner uses the version a video was made with. See
   [Edit characters and versions](docs/Maestro-Characters.md#edit-characters-and-versions).
+- Exporting a character no longer switches it to its compressed RefMod, here
+  or on the machine that imports it. Each version has a **Generate from**
+  choice: original media (keeps a video's movement) or the compressed RefMod.
+  Characters exported or imported earlier keep using their RefMod until changed.
 
 ## [4.6.0] — 2026-12-11
 

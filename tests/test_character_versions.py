@@ -180,6 +180,9 @@ class CharacterVersionTests(unittest.TestCase):
         self.assertEqual(client.post(f"/api/v1/characters/{character_id}/versions/v12345678/primary").status_code, 404)
         self.assertEqual(client.patch(f"/api/v1/characters/{character_id}", json=["x"]).status_code, 400)
         self.assertEqual(client.post(f"/api/v1/characters/{character_id}/versions", json={}).status_code, 400)
+        no_refmod = client.patch(f"/api/v1/characters/{character_id}/versions/original", json={"use_refmod": True})
+        self.assertEqual(no_refmod.status_code, 400)
+        self.assertIn("no RefMod", no_refmod.json()["detail"])
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("safetensors"),
@@ -222,9 +225,66 @@ class CharacterVersionExportTests(CharacterVersionTests.__base__):
         self.assertTrue(torch.equal(exported["latent"], self.latents[1]))
         self.assertEqual(card["versions"][1]["refmod"]["path"], str(first_encode.resolve()))
 
+    def test_export_does_not_change_how_a_character_generates(self):
+        character = library.create_character(name="Blaine", visual_path=str(self.first), visual_type="image")
+        output = library.export_character(character["id"], encode_visual=lambda *_: self.latents[0])
+        card = library.get_character(character["id"])
+        self.assertFalse(card["refmod"]["use_for_generation"])
+        self.assertTrue(card["refmod"]["original_available"])
+        stored = json.loads((library._root() / "index.json").read_text())["characters"][0]["refmod"]
+        self.assertNotIn("path", stored)
+        self.assertNotIn("original_available", stored)
+        # The receiving machine generates the way the sender did.
+        imported = library.import_character(output, name="Blaine copy")
+        self.assertFalse(imported["refmod"]["use_for_generation"])
+        chosen = library.update_character_version(character["id"], "original", use_refmod=True)
+        self.assertTrue(chosen["refmod"]["use_for_generation"])
+        again = library.import_character(library.export_character(character["id"]), name="Blaine RefMod")
+        self.assertTrue(again["refmod"]["use_for_generation"])
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_older_characters_keep_using_their_refmod(self):
+        from services import refmod
+        character = library.create_character(name="Blaine", visual_path=str(self.first), visual_type="image")
+        output = library.export_character(character["id"], encode_visual=lambda *_: self.latents[0])
+        # Files and cards made before this option carry no choice.
+        info, tensors = refmod.load_refmod(output)
+        extension = dict(info["character"])
+        extension.pop("generate_from")
+        metadata = {**info["metadata"], refmod.CHARACTER_META: json.dumps(extension)}
+        older = Path.cwd() / "older.maestro.safetensors"
+        refmod.write_refmod(older, tensors, metadata)
+        self.assertTrue(library.import_character(older, name="Old file")["refmod"]["use_for_generation"])
+        index_path = library._root() / "index.json"
+        index = json.loads(index_path.read_text())
+        index["characters"][0]["refmod"].pop("use_for_generation")
+        index_path.write_text(json.dumps(index))
+        self.assertTrue(library.get_character(character["id"])["refmod"]["use_for_generation"])
+
+    def test_choice_rules(self):
+        character = library.create_character(name="Blaine", visual_path=str(self.first), visual_type="image")
+        with self.assertRaisesRegex(ValueError, "no RefMod"):
+            library.update_character_version(character["id"], "original", use_refmod=True)
+        with self.assertRaisesRegex(ValueError, "RefMod"):
+            library.update_character_version(character["id"], "original", use_refmod="yes")
+        library.export_character(character["id"], encode_visual=lambda *_: self.latents[0])
+        index_path = library._root() / "index.json"
+        index = json.loads(index_path.read_text())
+        index["characters"][0]["refmod"]["preview_generated"] = True
+        index_path.write_text(json.dumps(index))
+        card = library.get_character(character["id"])
+        self.assertTrue(card["refmod"]["use_for_generation"])
+        self.assertFalse(card["refmod"]["original_available"])
+        with self.assertRaisesRegex(ValueError, "no original media"):
+            library.update_character_version(character["id"], "original", use_refmod=False)
+        # The choice moves with its version when another version becomes primary.
+        index["characters"][0]["refmod"]["preview_generated"] = False
+        index_path.write_text(json.dumps(index))
+        library.update_character_version(character["id"], "original", use_refmod=True)
+        updated = library.add_character_version(character["id"], visual_path=str(self.second), visual_type="image")
+        self.assertIsNone(updated.get("refmod"))
+        old = next(version for version in updated["versions"] if version["id"] == "original")
+        self.assertTrue(old["refmod"]["use_for_generation"])
+
 
 
 class FaceRefinerVersionTests(unittest.TestCase):
@@ -283,3 +343,7 @@ class FaceRefinerVersionTests(unittest.TestCase):
         self.assertEqual(self.refiner.reference_versions(self.refiner.source_references(source)),
                          {self.character["id"]: "original"})
         self.assertEqual(self.refiner.source_references(Path.cwd() / "missing.mp4"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31499,7 +31499,8 @@ def _run_generation(job_id: str, *, finalize: bool = True, _slot_owned: bool = F
                             update_job(job, phase=phase, message=phase, step=int(step or 0), total_steps=int(total or 0),
                                 progress=min(95, int(100 * (step or 0) / max(1, total or 1))))
                         report = refine_faces(source, destination, options=pp_face_refiner,
-                            abort=lambda: is_cancel_requested(job), progress=face_progress, seed=int(raw_params.get("seed", 0) or 0))
+                            abort=lambda: is_cancel_requested(job), progress=face_progress, seed=int(raw_params.get("seed", 0) or 0),
+                            references=raw_params.get("minimax_h3_references") or [])
                         if is_cancel_requested(job):
                             try:
                                 os.remove(destination)

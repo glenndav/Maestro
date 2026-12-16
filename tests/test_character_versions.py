@@ -225,3 +225,61 @@ class CharacterVersionExportTests(CharacterVersionTests.__base__):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FaceRefinerVersionTests(unittest.TestCase):
+    """Face Refiner must refine toward the look a scene used, not today's primary."""
+
+    def setUp(self):
+        from PIL import Image
+        from services import face_refiner
+        self.refiner = face_refiner
+        self.temp = tempfile.TemporaryDirectory()
+        self.cwd = os.getcwd()
+        os.chdir(self.temp.name)
+        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(os.chdir, self.cwd)
+        uploads = Path.cwd() / "uploads"
+        uploads.mkdir()
+        probe = mock.patch.object(library, "_probe_duration", return_value=3.0)
+        probe.start()
+        self.addCleanup(probe.stop)
+        for name, color in (("first.png", (255, 0, 0)), ("second.png", (0, 0, 255))):
+            Image.new("RGB", (8, 8), color).save(uploads / name)
+        self.character = library.create_character(
+            name="Blaine", visual_path=str(uploads / "first.png"), visual_type="image")
+        self.old_visual = self.character["visual"]["path"]
+        self.updated = library.add_character_version(
+            self.character["id"], visual_path=str(uploads / "second.png"), visual_type="image", label="Suit")
+        self.new_version = self.updated["version"]["id"]
+
+    def color(self, version_id=None):
+        return self.refiner.character_image(self.character["id"], version_id).getpixel((0, 0))
+
+    def test_uses_named_version_and_falls_back_to_primary(self):
+        self.assertEqual(self.color(), (0, 0, 255))
+        self.assertEqual(self.color("original"), (255, 0, 0))
+        self.assertEqual(self.color("v00000000"), (0, 0, 255))
+
+    def test_older_output_is_matched_by_the_file_it_used(self):
+        cid = self.character["id"]
+        references = [
+            {"type": "audio", "path": "/elsewhere/voice.wav", "library_character_id": cid},
+            {"type": "image", "path": self.old_visual, "library_character_id": cid},
+        ]
+        self.assertEqual(self.refiner.reference_versions(references), {cid: "original"})
+        named = [{"type": "image", "path": self.old_visual, "library_character_id": cid,
+                  "library_version_id": self.new_version}]
+        self.assertEqual(self.refiner.reference_versions(named), {cid: self.new_version})
+        unknown = [{"type": "image", "path": "/copied/elsewhere.png", "library_character_id": cid}]
+        self.assertEqual(self.refiner.reference_versions(unknown), {})
+
+    def test_reads_the_references_saved_with_an_output(self):
+        source = Path.cwd() / "scene.mp4"
+        source.write_bytes(b"video")
+        refs = [{"type": "image", "path": self.old_visual, "library_character_id": self.character["id"]}]
+        source.with_suffix(".meta.json").write_text(json.dumps({"params": {"minimax_h3_references": refs}}))
+        self.assertEqual(self.refiner.source_characters(source), [self.character["id"]])
+        self.assertEqual(self.refiner.reference_versions(self.refiner.source_references(source)),
+                         {self.character["id"]: "original"})
+        self.assertEqual(self.refiner.source_references(Path.cwd() / "missing.mp4"), [])

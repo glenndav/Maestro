@@ -19,8 +19,11 @@ Saved characters in Reference mode are matched by facial similarity, not by
 their order in the prompt. Unmatched faces retain their own identity. Under
 **Character matching & advanced settings**, optionally choose a different set
 of up to five saved characters. Ordinary characters and imported RefMods both
-work through their visual reference. Face refinement uses visual identity;
-saved character audio does not replace the video's original soundtrack.
+work through their visual reference. A character with several versions is
+refined toward the version the video used, not today's primary; a character
+you add by hand, or a video Maestro can't trace, uses the primary version.
+Face refinement uses visual identity; saved character audio does not replace
+the video's original soundtrack.
 
 ## Existing generations and uploaded videos
 

@@ -197,22 +197,63 @@ def public_analysis(data):
     return {key: data[key] for key in ("id", "faces", "fps", "frames", "width", "height", "warnings")}
 
 
-def source_characters(source):
+def source_references(source):
     try:
         meta = json.loads(Path(source).with_suffix(".meta.json").read_text(encoding="utf-8"))
         refs = meta.get("params", {}).get("minimax_h3_references", [])
-        return list(dict.fromkeys(ref["library_character_id"] for ref in refs if isinstance(ref, dict)
-                                 and re.fullmatch(r"[a-f0-9]{16}", str(ref.get("library_character_id", "")))))[:5]
+        return [ref for ref in refs if isinstance(ref, dict)] if isinstance(refs, list) else []
     except (OSError, ValueError, TypeError, AttributeError):
         return []
 
 
-def character_image(character_id):
+def source_characters(source):
+    refs = source_references(source)
+    return list(dict.fromkeys(ref["library_character_id"] for ref in refs
+                             if re.fullmatch(r"[a-f0-9]{16}", str(ref.get("library_character_id", "")))))[:5]
+
+
+def reference_versions(references):
+    """Map each saved character to the version (look) a generation used.
+
+    New outputs name the version. Older ones are matched by the stored file
+    they used, so a scene made with an earlier look is refined toward that
+    look, not toward whichever version is primary today.
+    """
+    from .character_library import get_character
+    result = {}
+    for ref in references or []:
+        if not isinstance(ref, dict) or ref.get("type") == "audio":
+            continue
+        character_id = str(ref.get("library_character_id") or "")
+        if not re.fullmatch(r"[a-f0-9]{16}", character_id) or character_id in result:
+            continue
+        version_id = ref.get("library_version_id")
+        if isinstance(version_id, str) and version_id:
+            result[character_id] = version_id
+            continue
+        names = {Path(str(ref.get(key))).name for key in ("path", "refmod_path") if ref.get(key)}
+        try:
+            versions = get_character(character_id).get("versions") or []
+        except (ValueError, OSError):
+            continue
+        for version in versions:
+            stored = {Path(str((version.get(key) or {}).get("path") or "")).name for key in ("visual", "refmod")}
+            if names & (stored - {""}):
+                result[character_id] = version["id"]
+                break
+    return result
+
+
+def character_image(character_id, version_id=None):
     import cv2
     from PIL import Image
     from .character_library import get_character
     character = get_character(character_id)
     visual = character["visual"]
+    for version in character.get("versions") or []:
+        if version_id and version.get("id") == version_id and (version.get("visual") or {}).get("path"):
+            visual = version["visual"]
+            break
     path = visual["path"]
     if visual["type"] == "image":
         with Image.open(path) as image:
@@ -274,7 +315,7 @@ def decoded_video(source, abort=None, progress=None):
             array = None
 
 
-def analyze(source, options=None, *, analysis_id=None, abort=None, progress=None):
+def analyze(source, options=None, *, analysis_id=None, abort=None, progress=None, references=None):
     from PIL import Image
     from postprocessing.h3_face_refiner.face import _detect, _select_tracks, _crop_track, crop_face_track, select_reference_frame
     from postprocessing.h3_face_refiner.runtime import ensure_tracking_assets
@@ -283,7 +324,8 @@ def analyze(source, options=None, *, analysis_id=None, abort=None, progress=None
     directory = analysis_directory(analysis_id)
     directory.mkdir(exist_ok=True)
     detector, identity_dir = ensure_tracking_assets(progress)
-    references = [character_image(cid) for cid in options["character_ids"]]
+    versions = reference_versions(source_references(source) if references is None else references)
+    references = [character_image(cid, versions.get(cid)) for cid in options["character_ids"]]
     ref_ids = {id(image): cid for image, cid in zip(references, options["character_ids"])}
     original_fingerprint = fingerprint(source)
     with decoded_video(source, abort, progress) as (frames, geometry, _):
@@ -451,7 +493,7 @@ def blend_overlap(previous, current, overlap):
     return current
 
 
-def process_video(source, destination, *, options=None, analysis_id=None, assignments=None, abort=None, progress=None, seed=0):
+def process_video(source, destination, *, options=None, analysis_id=None, assignments=None, abort=None, progress=None, seed=0, references=None):
     import numpy as np
     import torch
     from postprocessing.h3_face_refiner.face import crop_face_track, stitch
@@ -462,7 +504,10 @@ def process_video(source, destination, *, options=None, analysis_id=None, assign
         raise ValueError("Detect faces before assigning characters")
     if Path(source).resolve() == Path(destination).resolve():
         raise ValueError("Face refinement must save a new video")
-    data = load_analysis(analysis_id, source, options["face_count"]) if analysis_id else analyze(source, options, abort=abort, progress=progress)
+    if references is None:
+        references = source_references(source)
+    data = load_analysis(analysis_id, source, options["face_count"]) if analysis_id else analyze(
+        source, options, abort=abort, progress=progress, references=references)
     mappings = resolve_mappings(data, assignments)
     selected = [item for item in mappings if not item["skip"]]
     guided_tracks = face_audio_tracks(
@@ -496,6 +541,7 @@ def process_video(source, destination, *, options=None, analysis_id=None, assign
             raise
         return {**report, "unchanged": True}
     refs = {}
+    versions = None
     directory = analysis_directory(data["id"])
     try:
         with decoded_video(source, abort, progress) as (frames, geometry, temporary):
@@ -513,7 +559,9 @@ def process_video(source, destination, *, options=None, analysis_id=None, assign
                 for mapping in selected:
                     track = mapping["track_id"]
                     if mapping["character_id"]:
-                        image = character_image(mapping["character_id"])
+                        if versions is None:
+                            versions = reference_versions(references)
+                        image = character_image(mapping["character_id"], versions.get(mapping["character_id"]))
                         path = temporary / f"reference-{track}.png"
                         image.save(path)
                         refs[track] = path

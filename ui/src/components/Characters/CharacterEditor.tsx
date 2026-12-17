@@ -66,7 +66,7 @@ function VersionRow({ character, version, busy, onSaved, onError }: {
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} className={fieldClass} />
       <p className="flex flex-wrap items-center gap-x-2 text-[10px] text-text-muted">
         <span>{version.visual.type === 'video' ? 'Video look' : 'Image look'}</span>
-        <span className="inline-flex items-center gap-1"><Mic size={10} />{version.voice ? (version.voice_inherited ? 'Uses primary voice' : 'Own voice') : 'No voice'}</span>
+        <span className="inline-flex items-center gap-1"><Mic size={10} />{version.voice ? (version.voice_inherited ? 'Voice inherited from primary' : 'Own voice') : 'No voice'}</span>
         {version.refmod && <span>H3 RefMod</span>}
       </p>
       {version.refmod && (version.refmod.original_available === false
@@ -249,8 +249,8 @@ export function CharacterEditor({ character: initial, characters, onClose }: {
             <label className="flex items-start gap-2 text-[11px] text-text-secondary">
               <input type="checkbox" checked={primary} disabled={busy} onChange={event => setPrimary(event.target.checked)} className="mt-0.5 h-3.5 w-3.5 accent-accent-blue" />
               <span>Make this the primary version. {primary
-                ? 'Whatever you don’t replace is kept from the current primary.'
-                : 'Without its own voice, it uses the primary voice.'}</span>
+                ? 'Anything you don’t upload is inherited from the current primary.'
+                : 'Anything you don’t upload is inherited from the primary. An inherited voice follows the primary if it changes later.'}</span>
             </label>
             <button type="button" disabled={busy || (!visual && !voice)} onClick={() => void saveVersion()}
               className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-accent-blue px-3 text-xs font-medium text-white disabled:opacity-40">

@@ -78,10 +78,13 @@ or from a card's **…** menu in the Reference-mode Character Library.
 - **Versions** hold different looks or voices for the same character, such as
   a costume, hairstyle, age or a better recording. Each version has a label,
   optional notes, an image or video, and optionally its own voice. A version
-  without its own voice uses the primary version's voice.
-- **Add a version** accepts a new look, a new voice, or both. With **Make this
-  the primary version** checked, it replaces the current look or voice and keeps
-  whatever you did not replace. Unchecked, it adds an extra look.
+  without its own voice inherits the primary version's voice.
+- **Add a version** accepts a new look, a new voice, or both. Anything you
+  don't upload is inherited from the current primary. With **Make this the
+  primary version** checked, the new version becomes the primary and keeps what
+  it inherited, even if you later make another version primary. Unchecked, it
+  adds an extra version; an inherited voice follows whichever version is
+  primary.
 - **Make primary** chooses the version used when you add the character to a
   scene. Labels and notes can be edited; the media of a saved version never
   change.

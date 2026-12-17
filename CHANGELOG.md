@@ -19,6 +19,12 @@ pipeline's own history lives in [app/docs/CHANGELOG.md](app/docs/CHANGELOG.md).
   choice: original media (keeps a video's movement) or the compressed RefMod.
   Characters exported or imported earlier keep using their RefMod until changed.
 
+### Face Refiner
+
+- Tight close-ups no longer show fine horizontal lines where the refined face
+  meets the original frame. The refined face now fades out at the edges of its
+  refinement window that fall inside the frame.
+
 ## [4.6.0] — 2026-12-14
 
 [Full v4.6.0 release notes](docs/RELEASE_NOTES_V4.6.0.md)

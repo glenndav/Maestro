@@ -442,6 +442,11 @@ def _install_uv(
 
 def _subprocess_environment(paths: dict[str, Path], *, port: int | None = None) -> dict[str, str]:
     env = os.environ.copy()
+    # Pinokio exports UV_PYTHON_PREFERENCE=only-managed to every app it starts.
+    # The ACE Music CLI passes --managed-python to its private uv, and uv refuses
+    # to combine the two, so its own Python choice must not inherit the host's.
+    for key in ("UV_PYTHON_PREFERENCE", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON"):
+        env.pop(key, None)
     private_values = {
         "ACEMUSIC_RUNTIME_DIR": paths["runtime"],
         "LOCALAPPDATA": paths["localappdata"],

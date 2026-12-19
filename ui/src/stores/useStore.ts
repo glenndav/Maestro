@@ -24,7 +24,7 @@ import {
   sanitizeH3VaeUpsampling,
 } from '../lib/h3VaeUpsampling'
 import { isKreaIdentityEdit, normalizeKreaIdentitySettings, type KreaIdentitySettings } from '../lib/kreaIdentityControls'
-import type { EditorAIRoundTripTool, MiniMaxH3VideoAudioRole, SavedOmniCharacter, TtsVoice } from '../types'
+import type { EditorAIRoundTripTool, MiniMaxH3VideoAudioRole, MusicVoice, SavedOmniCharacter, TtsVoice } from '../types'
 import { applyTtsVoices, ttsAudioModeForCount, ttsCharacterEnhancePrompt, ttsSpeakingVoiceCount, ttsVoiceLimit, ttsVoicePaths } from '../lib/ttsVoices'
 import { vigglePreparationKey, viggleSourceReady, viggleTimeline } from '../lib/viggle'
 import { isKandinskyImageSrMethod, isKandinskyVideoSrMethod, normalizeKandinskyCreativity } from '../lib/kandinskySr'
@@ -2102,6 +2102,9 @@ interface AppState {
   setMusicDescription: (s: string) => void
   musicInstrumental: boolean
   setMusicInstrumental: (b: boolean) => void
+  /** Singing voice for music models with a Reference Timbre input (ACE-Step 1.5). */
+  musicVoice: MusicVoice | null
+  setMusicVoice: (voice: MusicVoice | null) => void
   selectedModelPerAudioSubMode: Partial<Record<import('../types').AudioSubMode, string>>
   /** Step choices are independent for each model and survive restarts. */
   inferenceStepsPerModel: Record<string, number>
@@ -5177,6 +5180,8 @@ export const useStore = create<AppState>((set, get) => ({
     return {musicInstrumental: b, ...(resumeArtists ? {params: {...s.params, model_mode: 2,
       custom_settings: {...custom, instrumental: false, abc: ''}, audio_prompt_type: '', audio_guide: undefined}} : {})}
   }),
+  musicVoice: null,
+  setMusicVoice: (voice) => set({ musicVoice: voice?.path ? voice : null }),
   audioSubMode: 'speech' as import('../types').AudioSubMode,
   selectedModelPerAudioSubMode: {} as Partial<Record<import('../types').AudioSubMode, string>>,
   inferenceStepsPerModel: {},
@@ -9665,6 +9670,22 @@ export const useStore = create<AppState>((set, get) => ({
             delete params.audio_guide
           }
         }
+        // The Music page's only audio input is the singing voice. It becomes
+        // the model's Reference Timbre (audio_guide2 + "B"); other music
+        // models never receive it (MiniMax-Music3 rejects reference audio).
+        const voice = state.modelOptions?.music_timbre_reference && !state.musicInstrumental
+          ? state.musicVoice : null
+        if (state.modelOptions?.music_timbre_reference) {
+          params.audio_prompt_type = voice ? 'B' : ''
+          delete params.audio_guide
+        } else {
+          params.audio_prompt_type = String(params.audio_prompt_type || '').replace(/B/g, '')
+        }
+        if (voice) params.audio_guide2 = voice.path
+        else delete params.audio_guide2
+        params._music_voice_filename = voice?.filename || ''
+        params._music_voice_character_id = voice?.characterId || ''
+        params._music_voice_character_name = voice?.characterName || ''
       }
       if (state.audioSubMode === 'sfx') {
         // SFX mode: use MMAudio to generate sound effects
@@ -14964,6 +14985,15 @@ export const useStore = create<AppState>((set, get) => ({
             musicInstrumental: !!p._music_instrumental
               || (p.custom_settings as Record<string, unknown> | undefined)?.instrumental === true
               || restoredLyrics.trim().toLowerCase() === '[instrumental]',
+            musicVoice: typeof p.audio_guide2 === 'string' && p.audio_guide2
+              && String(p.audio_prompt_type || '').includes('B')
+              ? {
+                  path: p.audio_guide2,
+                  filename: (p._music_voice_filename as string) || p.audio_guide2.split(/[\\/]/).pop() || '',
+                  characterId: (p._music_voice_character_id as string) || undefined,
+                  characterName: (p._music_voice_character_name as string) || undefined,
+                }
+              : null,
           } : {}),
         }))
       }

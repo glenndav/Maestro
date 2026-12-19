@@ -356,6 +356,8 @@ class family_handler:
                 "any_audio_prompt": True,
                 "audio_guide_label": "Source Audio",
                 "audio_guide2_label": "Reference Timbre",
+                # Studio Music offers a voice picker that fills Reference Timbre.
+                "music_timbre_reference": True,
                 "audio_scale_name": "Source Audio Strength",
                 "audio_prompt_choices": True,
                 "enabled_audio_lora": True,

@@ -488,6 +488,14 @@ export interface TtsVoice {
   characterName?: string
 }
 
+/** Singing voice for the Music page (a saved character's voice or an uploaded clip). */
+export interface MusicVoice {
+  path: string
+  filename: string
+  characterId?: string
+  characterName?: string
+}
+
 export interface H3InjectedKeyframe {
   path: string
   position: string
@@ -1488,6 +1496,8 @@ export interface ModelOptions {
   music_caption_label?: string
   music_caption_help?: string
   music_lyrics_help?: string
+  /** Music model accepts a voice clip as its Reference Timbre (ACE-Step 1.5). */
+  music_timbre_reference?: boolean
 }
 
 export interface SystemConfig {

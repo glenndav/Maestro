@@ -5,6 +5,7 @@ import * as api from '../../api/client'
 import type { GenerateParams } from '../../types'
 import { Yue2Controls } from './Yue2Controls'
 import { AceMusicTerms } from '../shared/AceMusicTerms'
+import { MusicVoiceControls } from './MusicVoiceControls'
 
 const TEXTAREA_BASE =
   'w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-sm text-text-primary ' +
@@ -201,6 +202,7 @@ export function MusicControls() {
         help={modelOptions?.music_caption_help}
       />
       {!instrumental && <LyricsField value={lyrics} onChange={setLyrics} help={modelOptions?.music_lyrics_help} />}
+      {!instrumental && modelOptions?.music_timbre_reference && <MusicVoiceControls />}
       {isYue2 && <Yue2Controls />}
     </div>
   )

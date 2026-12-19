@@ -7827,6 +7827,8 @@ def get_model_options(model_type: str):
         ),
         "music_caption_help": md.get("music_caption_help", ""),
         "music_lyrics_help": md.get("music_lyrics_help", ""),
+        # Music models that can sing with a voice clip (ACE-Step 1.5 timbre).
+        "music_timbre_reference": bool(md.get("music_timbre_reference", False)),
         # Voice-count-driven audio mode (KugelAudio + Scenema): the UI hides
         # the manual Audio Mode ChoiceControl when this is True, since the
         # voice-slot buttons are the sole source of truth for audio_prompt_type.

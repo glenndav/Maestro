@@ -9686,6 +9686,21 @@ export const useStore = create<AppState>((set, get) => ({
         params._music_voice_filename = voice?.filename || ''
         params._music_voice_character_id = voice?.characterId || ''
         params._music_voice_character_name = voice?.characterName || ''
+        // ACE-Step 1.5 with its LM: the fixed fallbacks of LM mode 0 (120 BPM,
+        // C major, 2/4, language "unknown") often give songs with no vocals.
+        // Mode 1 lets the LM fill only the BPM / key / time signature left
+        // empty in Advanced. Plain-ASCII lyrics are marked English, since the
+        // LM guessed Lithuanian for English lyrics when left to itself.
+        const lmModes = state.modelOptions?.music_timbre_reference ? state.modelOptions.model_modes : null
+        if (lmModes?.choices.some(([, value]) => value === 1)) {
+          if (!Number(params.model_mode)) params.model_mode = 1
+          const custom = {...(params.custom_settings as Record<string, unknown> | undefined)}
+          const lyrics = String(params.prompt || '').replace(/\[[^\]]*\]/g, '')
+          const plainLyrics = /[a-z]/i.test(lyrics) && !/[^\x20-\x7E\s‘’“”–—…]/.test(lyrics)
+          if (!state.musicInstrumental && !String(custom.language ?? '').trim() && plainLyrics) {
+            params.custom_settings = {...custom, language: 'en'}
+          }
+        }
       }
       if (state.audioSubMode === 'sfx') {
         // SFX mode: use MMAudio to generate sound effects

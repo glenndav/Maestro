@@ -19,11 +19,15 @@ pipeline's own history lives in [app/docs/CHANGELOG.md](app/docs/CHANGELOG.md).
   choice: original media (keeps a video's movement) or the compressed RefMod.
   Characters exported or imported earlier keep using their RefMod until changed.
 
-### Face Refiner
+## [4.6.1] — 2026-12-21
 
-- Tight close-ups no longer show fine horizontal lines where the refined face
-  meets the original frame. The refined face now fades out at the edges of its
-  refinement window that fall inside the frame.
+[Full v4.6.1 release notes](docs/RELEASE_NOTES_V4.6.1.md)
+
+- Fixed Windows ACE Music Flash installation with the repackaged CLI and Pinokio's managed Python settings. Verified existing CLI installations can keep their cached models. ([#276](https://github.com/Blizaine/Maestro/issues/276))
+- Fixed Director Rejoin and H3 reference video extraction on FFmpeg builds that removed `-vsync`. A failed rejoin preserves the previous export. ([#283](https://github.com/Blizaine/Maestro/issues/283))
+- Director retains unchanged facts when a character steps off camera and restores the PTD sampling settings when resuming or retrying a clip. ([#279](https://github.com/Blizaine/Maestro/issues/279), [#251](https://github.com/Blizaine/Maestro/issues/251))
+- Fixed pi-H3 DWD loading when the base checkpoint and the trained head supply different weight formats for the same layers. ([#277](https://github.com/Blizaine/Maestro/issues/277))
+- Fixed ACE-Step key and language fields, Face Refiner crop seams, the distilled H3 4B text encoder, and speech model settings and loading. Thanks to [@glenndav](https://github.com/glenndav) for [#284](https://github.com/Blizaine/Maestro/pull/284), [#280](https://github.com/Blizaine/Maestro/pull/280), [#282](https://github.com/Blizaine/Maestro/pull/282) and [#173](https://github.com/Blizaine/Maestro/pull/173).
 
 ## [4.6.0] — 2026-12-14
 

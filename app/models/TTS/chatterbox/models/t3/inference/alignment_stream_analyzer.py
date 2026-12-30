@@ -40,10 +40,8 @@ def forward_eager(
     past_key_values = None,
     **kwargs,
 ):
-    # transformers >= 4.56 passes the cache as past_key_values (Maestro pins
-    # 4.57.1). Reading only the old name left the probed layers without their
-    # KV cache: they attended to the current token alone, the alignment chunk
-    # came back empty and torch.cat failed on the first cached step.
+    # transformers >= 4.56 passes the cache as past_key_values. Without this
+    # alias the alignment probe sees only the current token at cached steps.
     if past_key_value is None:
         past_key_value = past_key_values
 

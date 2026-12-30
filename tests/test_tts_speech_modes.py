@@ -1,7 +1,6 @@
 """Speech model_mode handling and handler-managed (Chatterbox) pre-downloads."""
 from __future__ import annotations
 
-import ast
 import os
 from pathlib import Path
 import sys
@@ -21,6 +20,8 @@ AUDIO_SECTION = ROOT / "ui" / "src" / "components" / "Sidebar" / "AudioModeSecti
 
 
 def launch_functions(names, namespace):
+    import ast
+
     tree = ast.parse(LAUNCH.read_text(encoding="utf-8"), filename=str(LAUNCH))
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     missing = set(names) - {node.name for node in selected}
@@ -32,8 +33,7 @@ def launch_functions(names, namespace):
 
 
 class SpeechModelModeSettingsTests(unittest.TestCase):
-    """API requests merge onto primary_settings (model_mode=None), and the
-    React UI used to carry YuE 2's numeric mode into Qwen3 Base."""
+    """API requests merge onto primary settings, and model_mode has model-owned types."""
 
     def fixed(self, handler, base_model_type, model_mode):
         settings = {"model_mode": model_mode}
@@ -97,8 +97,8 @@ class HandlerManagedDownloadTests(unittest.TestCase):
         return launch_functions(
             {"_model_weight_groups", "_handler_model_files", "_handler_files_downloaded",
              "_check_model_downloaded"},
-            {"os": os, "wgp": wgp, "_variant_group_downloaded": lambda *_args, **_kwargs: True,
-             "_ACE_MUSIC_MODEL": "ace_music_v1_flash"},
+            {"os": os, "wgp": wgp, "_ACE_MUSIC_MODEL": "ace_music_v1_flash",
+             "_variant_group_downloaded": lambda *_args, **_kwargs: True},
         )
 
     def test_handler_files_decide_readiness_when_no_urls(self):
@@ -106,7 +106,6 @@ class HandlerManagedDownloadTests(unittest.TestCase):
             api = self.helpers(root)
             self.assertEqual(api["_handler_model_files"]("chatterbox"), self.FILE_DEFS)
             self.assertFalse(api["_check_model_downloaded"]("chatterbox"))
-            # wgp.process_files_def writes <root>/<target>/<source>/<file>.
             folder = Path(root, "chatterbox")
             folder.mkdir()
             *first, last = self.FILE_DEFS[0]["fileList"][0]
@@ -125,6 +124,7 @@ class HandlerManagedDownloadTests(unittest.TestCase):
         calls = []
         wgp = types.SimpleNamespace(
             get_model_def=lambda _model_type: {"URLs": []},
+            get_base_model_type=lambda model_type: model_type,
             transformer_quantization="int8",
             transformer_dtype_policy="",
             text_encoder_quantization="int8",
@@ -137,9 +137,12 @@ class HandlerManagedDownloadTests(unittest.TestCase):
             "os": os, "wgp": wgp, "check_download_cancelled": lambda: None,
             "_check_model_downloaded": lambda _model_type: True,
             "_ACE_MUSIC_MODEL": "ace_music_v1_flash",
+            "_recommended_minimax_h3_encoder": lambda *_args: None,
         })
         api["_download_model_files"]("chatterbox")
         self.assertEqual(calls, [("", "chatterbox", 0, -1)])
+        api["_download_model_files"]("unrelated_model")
+        self.assertEqual(len(calls), 1)
 
 
 class SpeechModeUiContractTests(unittest.TestCase):
@@ -147,7 +150,7 @@ class SpeechModeUiContractTests(unittest.TestCase):
         source = STORE.read_text(encoding="utf-8")
         start = source.index("function _applyModelDefaults(")
         body = source[start:source.index("\n}\n", start)]
-        self.assertIn("overrides.model_mode = (d as Record<string, unknown>).model_mode ?? undefined", body)
+        self.assertIn("overrides.model_mode = d.model_mode ?? undefined", body)
 
     def test_speech_section_offers_language_and_speaker_choices(self):
         source = AUDIO_SECTION.read_text(encoding="utf-8")

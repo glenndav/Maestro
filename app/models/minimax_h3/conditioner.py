@@ -125,10 +125,6 @@ class MiniMaxH3Qwen3VL(nn.Module):
         self.config = config
         self.visual = Qwen3VLVisionModel._from_config(config.vision_config)
         self.model = Qwen3VLTextModel(config.text_config)
-        # The distilled 4B checkpoint stores a ConvRot-rotated INT8 token
-        # table. Keep the stock nn.Embedding there so the INT8 ConvRot handler
-        # installs its embedding path, which undoes that rotation per row;
-        # MiniMaxH3Int8Embedding only applies row scales.
         if consumer_quantized:
             source_embedding = self.model.embed_tokens
             self.model.embed_tokens = MiniMaxH3Int8Embedding(

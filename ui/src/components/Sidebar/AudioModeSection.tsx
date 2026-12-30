@@ -47,10 +47,12 @@ export function AudioModeSection() {
     setPendingCharacter(null)
   }, [pendingCharacter, modelOptionsLoading, modelOptions?.architecture, params.model_type, setTtsVoiceCharacter])
 
-  // Speech models whose model_mode is a language or preset speaker (Qwen3
-  // TTS, Chatterbox). Keep the request on a listed choice: no value, or one
-  // carried over from another model, falls back to the model's default.
-  const speechModes = modelOptions?.audio_only && modelOptions.model_type === params.model_type
+  // Speech models use model_mode for language or preset speaker. Keep the
+  // stored request on a choice declared by the active model.
+  const hasSpeechModeSelector = modelOptions?.architecture === 'chatterbox'
+    || modelOptions?.architecture?.startsWith('qwen3_tts_')
+  const speechModes = modelOptions?.audio_only && hasSpeechModeSelector
+    && modelOptions.model_type === params.model_type
     ? modelOptions.model_modes ?? null : null
   const speechModeValid = params.model_mode != null
     && !!speechModes?.choices.some(([, value]) => value === params.model_mode)

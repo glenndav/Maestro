@@ -35,9 +35,7 @@ from transformers.cache_utils import (
 try:
     from transformers.cache_utils import QuantizedCacheConfig
 except ImportError:
-    # Removed by the transformers 4.56 cache refactor (Maestro pins 4.57.1).
-    # Only the cache_implementation="quantized" branch uses it, and IndexTTS2
-    # never sets cache_implementation.
+    # Removed by transformers 4.56; IndexTTS2 uses the default DynamicCache.
     QuantizedCacheConfig = None
 from transformers.configuration_utils import PretrainedConfig
 from transformers.integrations.deepspeed import is_deepspeed_zero3_enabled
@@ -71,8 +69,7 @@ try:
         QUANT_BACKEND_CLASSES_MAPPING,
     )
 except ImportError:
-    # Also removed in transformers 4.56. Empty lookups keep generation on its
-    # default DynamicCache, which is all IndexTTS2 uses.
+    # Removed by transformers 4.56; IndexTTS2 does not request these caches.
     NEED_SETUP_CACHE_CLASSES_MAPPING = {}
     QUANT_BACKEND_CLASSES_MAPPING = {}
 from transformers.generation.logits_process import (

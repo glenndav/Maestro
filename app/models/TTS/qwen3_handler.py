@@ -442,11 +442,8 @@ class family_handler:
             }
         for key, value in defaults.items():
             ui_defaults.setdefault(key, value)
-        # model_mode is a speaker/language string for every Qwen3 variant.
-        # API requests are merged onto primary_settings (model_mode=None),
-        # and a client switching from a numeric-mode model (YuE 2 composition
-        # planning, Krea 2) can carry an int — setdefault keeps both, so the
-        # pipeline crashed on .lower() or CustomVoice rejected the speaker.
+        # Model switches and API requests can carry a missing or numeric
+        # model_mode from another family; Qwen3 expects a language or speaker.
         model_mode = ui_defaults.get("model_mode")
         if not isinstance(model_mode, str) or not model_mode.strip():
             ui_defaults["model_mode"] = defaults["model_mode"]

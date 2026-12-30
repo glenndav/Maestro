@@ -996,42 +996,27 @@ def _face_mask(height, width, rect, dilation, feather, ellipse, device):
     return _blur(mask, feather).clamp_(0.0, 1.0)
 
 
-def _feather_mask(height, width, feather, device):
-    mask = torch.ones((height, width), device=device)
+def _feather_edges(mask, feather, *, box=None, source_size=None):
+    """Soften interior crop seams while retaining detail at the frame boundary."""
+    height, width = mask.shape[-2:]
     feather = int(max(0, min(feather, min(height, width) // 2 - 1)))
     if feather <= 0:
         return mask
-    ramp = 0.5 - 0.5 * torch.cos(torch.linspace(0, torch.pi, feather + 2, device=device)[1:-1])
-    mask[:feather] *= ramp.view(-1, 1)
-    mask[height - feather:] *= ramp.flip(0).view(-1, 1)
-    mask[:, :feather] *= ramp.view(1, -1)
-    mask[:, width - feather:] *= ramp.flip(0).view(1, -1)
-    return mask
-
-
-def _crop_edge_fade(height, width, feather, box, source_size, device):
-    """Fade a paste mask out at the crop window's edges that lie inside the frame.
-
-    In a tight close-up the dilated face fills the whole crop, so the face mask
-    is still 1.0 at the crop border and the refined face would end in a hard
-    line. Edges beyond the frame need no fade, so refinement still reaches the
-    frame border.
-    """
-    mask = torch.ones((height, width), device=device)
-    feather = int(max(0, min(feather, min(height, width) // 2 - 1)))
-    if feather <= 0:
-        return mask
-    x, y, box_w, box_h = box
-    source_w, source_h = source_size
-    ramp = 0.5 - 0.5 * torch.cos(torch.linspace(0, torch.pi, feather + 2, device=device)[1:-1])
-    if y > 0.5:
-        mask[:feather] *= ramp.view(-1, 1)
-    if y + box_h < source_h - 0.5:
-        mask[height - feather:] *= ramp.flip(0).view(-1, 1)
-    if x > 0.5:
-        mask[:, :feather] *= ramp.view(1, -1)
-    if x + box_w < source_w - 0.5:
-        mask[:, width - feather:] *= ramp.flip(0).view(1, -1)
+    top = bottom = left = right = True
+    if box is not None:
+        x, y, box_w, box_h = box
+        source_w, source_h = source_size
+        top, bottom = y > 0.5, y + box_h < source_h - 0.5
+        left, right = x > 0.5, x + box_w < source_w - 0.5
+    ramp = 0.5 - 0.5 * torch.cos(torch.linspace(0, torch.pi, feather + 2, device=mask.device)[1:-1])
+    if top:
+        mask[..., :feather, :] *= ramp.view(-1, 1)
+    if bottom:
+        mask[..., -feather:, :] *= ramp.flip(0).view(-1, 1)
+    if left:
+        mask[..., :, :feather] *= ramp
+    if right:
+        mask[..., :, -feather:] *= ramp.flip(0)
     return mask
 
 
@@ -1059,13 +1044,18 @@ def stitch(frames, refined, transform, *, paste_region="face_only", mask_dilatio
         middle_box_h = boxes[(start + stop - 1) // 2][3]
         canvas_feather = int(feather) if feather_scales_with_crop else max(1, min(round(feather * canvas_h / max(middle_box_h, 1.0)), canvas_h // 3))
         if paste_region == "full_crop":
-            mask = _feather_mask(canvas_h, canvas_w, canvas_feather, device)
+            mask = _feather_edges(torch.ones((canvas_h, canvas_w), device=device), canvas_feather)
             masks = mask.view(1, 1, canvas_h, canvas_w).expand(count, 1, canvas_h, canvas_w)
         else:
-            masks = torch.cat([_face_mask(canvas_h, canvas_w, rects[index], int(mask_dilation), canvas_feather,
-                                          paste_region == "face_ellipse", device)
-                               * _crop_edge_fade(canvas_h, canvas_w, canvas_feather, boxes[index], (source_w, source_h), device)
-                               for index in range(start, stop)])
+            # Dilation can fill a close-up crop all the way to its edge,
+            # leaving no background for the ordinary face blur to fade into.
+            masks = torch.cat([
+                _feather_edges(
+                    _face_mask(canvas_h, canvas_w, rects[index], int(mask_dilation), canvas_feather,
+                               paste_region == "face_ellipse", device),
+                    canvas_feather if feather > 0 else 0, box=boxes[index], source_size=(source_w, source_h),
+                ) for index in range(start, stop)
+            ])
         theta = torch.empty((count, 2, 3), device=device)
         for local, index in enumerate(range(start, stop)):
             x, y, box_w, box_h = boxes[index]

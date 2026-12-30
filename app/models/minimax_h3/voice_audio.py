@@ -120,10 +120,9 @@ def _parse_turns(text):
 
 
 def _natural_seconds(text):
-    # Plan at the 3 w/s ceiling, not the shared 2.8 w/s dialogue pace: H3
-    # speaks cloned voices faster than that and fills unused seconds before
-    # the script with invented speech, which Whisper then cannot trim. A short
-    # tail still protects the last word.
+    # H3 voice requests can speak faster than the shared dialogue pace. Plan
+    # close to the supported 3 w/s ceiling with a short tail to limit invented
+    # speech before the script while still protecting the final word.
     return max(MIN_AUDIO_SECONDS, len(normalized_words(text)) / DIALOGUE_MAX_WORDS_PER_SECOND + 0.6)
 
 

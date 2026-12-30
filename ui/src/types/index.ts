@@ -221,8 +221,7 @@ export interface GenerateParams {
   temperature?: number
   top_k?: number
   top_p?: number
-  // Numeric for image/music modes (Krea 2, Qwen 2.1, YuE 2); a language or
-  // speaker id for speech models (Qwen3 TTS, Chatterbox).
+  /** Numeric for image/music modes; a language or speaker id for speech models. */
   model_mode?: number | string
   custom_settings?: Record<string, unknown>
   temporal_upsampling?: string

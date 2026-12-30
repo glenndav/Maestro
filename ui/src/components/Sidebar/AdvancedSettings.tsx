@@ -969,9 +969,9 @@ export function AdvancedSettings({ compact = false }: { compact?: boolean }) {
                           <input
                             id={`custom-setting-${setting.id}`}
                             type="text"
-                            placeholder="Empty = disabled"
+                            placeholder="Auto"
                             value={String(value)}
-                            onChange={event => update(event.target.value.trim() === '' ? '' : event.target.value)}
+                            onChange={event => update(event.target.value.trim() ? event.target.value : '')}
                             className="w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-accent-blue"
                           />
                         ) : (

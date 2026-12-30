@@ -1,8 +1,9 @@
-"""Chatterbox / IndexTTS2 compatibility with the pinned transformers, safetensors and mmgp."""
+"""Chatterbox / IndexTTS2 compatibility with pinned transformers, safetensors and mmgp."""
 from __future__ import annotations
 
 import ast
 from pathlib import Path
+import runpy
 import sys
 import tempfile
 import unittest
@@ -25,8 +26,6 @@ def calls_to(path: Path, dotted: str):
 
 class ChatterboxCompatTests(unittest.TestCase):
     def test_checkpoints_keep_fp32_to_match_declared_model_dtype(self):
-        # mmgp 3.8 converts to BF16 by default; ChatterboxPipeline declares FP32
-        # and offload.profile asserts every parameter matches.
         loads = calls_to(CHATTERBOX_TTS, "offload.load_model_data")
         self.assertEqual(len(loads), 3)
         for call in loads:
@@ -38,7 +37,11 @@ class ChatterboxCompatTests(unittest.TestCase):
         from transformers import LlamaConfig
         from transformers.cache_utils import DynamicCache
         from transformers.models.llama.modeling_llama import LlamaAttention, LlamaRotaryEmbedding
-        from models.TTS.chatterbox.models.t3.inference.alignment_stream_analyzer import forward_eager
+
+        # The package initializer loads optional speech codecs. Exercise the
+        # actual attention hook alone so CPU CI only needs torch and transformers.
+        analyzer = CHATTERBOX_TTS.parent / "models" / "t3" / "inference" / "alignment_stream_analyzer.py"
+        forward_eager = runpy.run_path(str(analyzer))["forward_eager"]
 
         config = LlamaConfig(hidden_size=32, num_attention_heads=4, num_key_value_heads=4,
                              intermediate_size=64, num_hidden_layers=1, vocab_size=16)
@@ -50,7 +53,6 @@ class ChatterboxCompatTests(unittest.TestCase):
             hidden = torch.randn(1, length, config.hidden_size)
             positions = torch.arange(start, start + length).unsqueeze(0)
             with torch.no_grad():
-                # transformers 4.57's LlamaDecoderLayer passes past_key_values.
                 return forward_eager(attention, hidden_states=hidden,
                                      position_embeddings=rotary(hidden, positions),
                                      attention_mask=None, past_key_values=cache)
@@ -67,10 +69,8 @@ class IndexTTS2CompatTests(unittest.TestCase):
         self.assertTrue(hasattr(utils, "GenerationMixin"))
 
     def test_semantic_codec_load_avoids_safetensors_load_model(self):
-        # safetensors 0.8's load_model passes backend= to load_file, which
-        # mmgp's load_file override does not accept.
         self.assertEqual(calls_to(INDEX_TTS2_INFER, "safetensors.torch.load_model"), [])
-        import mmgp.offload  # noqa: F401  (installs the load_file override)
+        import mmgp.offload  # noqa: F401 installs mmgp's load_file override
         import safetensors.torch
 
         source = torch.nn.Linear(3, 2)

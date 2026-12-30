@@ -1,8 +1,13 @@
 # Maestro v4.6.0
 
-**Dev preview · Updated December 14, 2026**
+**Released December 14, 2026**
 
-On a Dev installation, choose **Update** in Pinokio and start Maestro.
+When Maestro is idle, choose **Update** in its Pinokio launcher, then start Maestro.
+
+**Local installation requires Windows or Linux with an NVIDIA GPU.**
+Maestro v4.6.0 does not support native macOS installation. From a Mac,
+use a [browser](TAILSCALE_REMOTE_ACCESS.md) or [MCP client](Agent-Access.md)
+to connect to a supported workstation running Maestro.
 
 ## Review storage before deleting a model
 
@@ -29,9 +34,10 @@ the runtime, settings and songs. Unload ACE first if it is still resident.
 - FLUX.2 and pi-FLUX.2 retain their packed NVFP4 scales. HiDream O1 retries
   leave the on-disk compiler cache intact. Media Flow can finish a video
   while the Windows gallery is reading the original.
-- Linux installers use refreshed WGP wheel checksums. Optional kernel
-  download errors allow the UI build to continue. Agent Access recognizes
-  both npm layouts and checks for reused process IDs on Linux and macOS.
+- Linux installers use refreshed WGP wheel checksums. The UI build can
+  continue if an optional kernel download fails. On Linux, Agent Access
+  finds Pinokio in both npm layouts and detects stale process registrations
+  after a reboot.
 - The Windows launcher identifies more application-control blocks and
   provides recovery guidance. Windows still requires trusted binaries.
   A block in Pinokio's shared Miniforge setup needs an upstream fix.
@@ -42,7 +48,7 @@ contributing patches and regression cases.
 ## Listen while ACE Music generates
 
 In **Studio → Audio → Music**, choose **ACE Music V1 Flash (Experimental)**.
-This preview supports Windows x64 with an NVIDIA CUDA GPU. Review the linked
+ACE Music requires Windows x64 with an NVIDIA CUDA GPU. Review the linked
 model terms on the host workstation. After acceptance, Maestro downloads the
 runtime and weights on first use.
 

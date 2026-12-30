@@ -2,6 +2,8 @@
 
 A one-click local AI **creative studio, director, and video editor** for creators. Maestro combines a modern interface with powerful image, video, and audio generation, an LLM-directed production workflow, and a non-destructive multi-track editor. Optimized for LTX-2.5, MiniMax H3, and the latest local creative models and LoRAs.
 
+**Local installation requires Windows or Linux with an NVIDIA GPU.** On a Mac, [connect to Maestro remotely](docs/TAILSCALE_REMOTE_ACCESS.md) from your browser or [use an MCP agent](docs/Agent-Access.md).
+
 ![Maestro Studio in References mode with the media gallery](docs/images/maestro-studio.jpg)
 
 [Features](#what-it-does) · [Install](#install) · [Updates](#updates) · [Guides](docs/README.md) · [Full update history](docs/UPDATE_HISTORY.md)
@@ -37,19 +39,35 @@ Runtime upgrades are explicit menu actions. A missing performance-runtime marker
 does not automatically run Update when you open the launcher. If offered,
 **Start with Compatibility Runtime** keeps the existing runtime available.
 
-### v4.6.0 (Dev preview, 2026-12-11)
+### v4.6.1 (2026-12-21)
+
+- **ACE Music V1 Flash** installs again on Windows with the updated CLI.
+  ACE-Step accepts typed key and language settings.
+- **Director** can rejoin clips on newer FFmpeg builds, keeps continuity
+  when a character steps out of view and restores PTD settings on retries.
+- **H3 and speech** fixes cover pi-H3 DWD loading, the distilled Qwen3-VL
+  4B encoder, Face Refiner seams and several speech model defaults and loaders.
+
+[Full v4.6.1 release notes](docs/RELEASE_NOTES_V4.6.1.md) · [Detailed changes](CHANGELOG.md#461--2026-12-21)
+
+### v4.6.0 (2026-12-14)
 
 - **Listen while you create.** Generate vocals or instrumentals locally with
   ACE Music V1 Flash in Studio or Director. Preview the track as it renders,
   save a partial take in Studio and start the next song with ACE still loaded.
-  MCP agents can write and submit songs too.
+  MCP agents can write and submit songs too. ACE is experimental and
+  requires Windows x64 with an NVIDIA GPU.
 - **Ideogram 4.6 Dev INT8** adds an experimental 12-step option for image
   generation, multi-reference edits and masked changes.
 - **H3 Full References** gains optional CodecOPSD compression for visual
   references. Frames now keeps URL buttons inside equal-sized input tiles.
 - **Qwen4** uses the updated WanGP runtime for long prompts and follow-up turns.
+- **Storage** shows how much space deleting a model would free and warns you
+  if other installed models need the same files.
+- **Director and H3** improve music-video timing, speaker attribution and
+  prompt enhancement for imported checkpoints.
 
-[Dev setup, compatibility and release notes](docs/RELEASE_NOTES_V4.6.0.md)
+[Full v4.6.0 release notes](docs/RELEASE_NOTES_V4.6.0.md) · [Detailed changes](CHANGELOG.md#460--2026-12-14)
 
 ### v4.5.1 (2026-12-09)
 
@@ -77,10 +95,6 @@ does not automatically run Update when you open the launcher. If offered,
   SHA-256 hashes. Windows GPU checks cover CUDA 12.8 and 13.0.
 
 [Full v4.5.1 release notes](docs/RELEASE_NOTES_V4.5.1.md) · [Detailed changes](CHANGELOG.md#451--2026-12-09)
-
-### v4.4.0
-
-[Original release notes](docs/RELEASE_NOTES_V4.4.0.md) · [Detailed changes](CHANGELOG.md#440)
 
 ### v4.3.1 (2026-12-02)
 
@@ -342,7 +356,7 @@ the workload and hardware. The 8-GB laptop results cover selected workflows with
 
 The first video is always the slow one: install is ~10–20 min, then the first generation on each model downloads its weights (the default video model is ~18 GB). After that, weights are cached and only generation time applies. Maestro's auto-tune sizes the settings to your card on first launch so you don't have to.
 
-> ⚠ **AMD GPUs and macOS are not currently supported.** The pipeline depends on CUDA and several NVIDIA-only kernels. MacOS support is in development.  
+> ⚠ **Maestro v4.6.1 does not support local installation on macOS or generation on AMD GPUs.** Its generation pipeline requires NVIDIA CUDA.
 
 > ⚠ **Model downloads are large.** A typical install pulls **50–100 GB** of model weights on first launch. The full collection can exceed **300 GB**. Make sure you have headroom on the drive where Pinokio is installed. However, only models requested during generation will be downloaded. 
 

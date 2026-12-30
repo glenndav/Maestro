@@ -3,11 +3,21 @@
 All notable changes to Maestro are documented here. The upstream WanGP
 pipeline's own history lives in [app/docs/CHANGELOG.md](app/docs/CHANGELOG.md).
 
-## [4.6.0] — 2026-12-11
+## [4.6.1] — 2026-12-21
 
-Public Dev preview. [Full v4.6.0 release notes](docs/RELEASE_NOTES_V4.6.0.md)
+[Full v4.6.1 release notes](docs/RELEASE_NOTES_V4.6.1.md)
 
-### December 14 Dev fixes
+- Fixed Windows ACE Music Flash installation with the repackaged CLI and Pinokio's managed Python settings. Verified existing CLI installations can keep their cached models. ([#276](https://github.com/Blizaine/Maestro/issues/276))
+- Fixed Director Rejoin and H3 reference video extraction on FFmpeg builds that removed `-vsync`. A failed rejoin preserves the previous export. ([#283](https://github.com/Blizaine/Maestro/issues/283))
+- Director retains unchanged facts when a character steps off camera and restores the PTD sampling settings when resuming or retrying a clip. ([#279](https://github.com/Blizaine/Maestro/issues/279), [#251](https://github.com/Blizaine/Maestro/issues/251))
+- Fixed pi-H3 DWD loading when the base checkpoint and the trained head supply different weight formats for the same layers. ([#277](https://github.com/Blizaine/Maestro/issues/277))
+- Fixed ACE-Step key and language fields, Face Refiner crop seams, the distilled H3 4B text encoder, and speech model settings and loading. Thanks to [@glenndav](https://github.com/glenndav) for [#284](https://github.com/Blizaine/Maestro/pull/284), [#280](https://github.com/Blizaine/Maestro/pull/280), [#282](https://github.com/Blizaine/Maestro/pull/282) and [#173](https://github.com/Blizaine/Maestro/pull/173).
+
+## [4.6.0] — 2026-12-14
+
+[Full v4.6.0 release notes](docs/RELEASE_NOTES_V4.6.0.md)
+
+### Storage and reliability
 
 - Preview the space a deletion will free and which other models would lose
   required files. Shared checkpoints require explicit confirmation. Show ACE
@@ -21,12 +31,13 @@ Public Dev preview. [Full v4.6.0 release notes](docs/RELEASE_NOTES_V4.6.0.md)
   reader holding the original video open during Media Flow finishing on Windows.
 - Refresh pinned Linux WGP checksums. Keep optional wheel failures from
   interrupting the UI build. Improve Windows policy diagnostics and Agent
-  Access startup on Linux and macOS.
+  Access startup on Linux.
 
 ### Music
 
 - Add experimental ACE Music V1 Flash for local vocals and instrumentals in
-  Studio and Director. Include first-use setup and dedicated songwriting guides.
+  Studio and Director on Windows x64 with an NVIDIA GPU. Include first-use
+  setup and dedicated songwriting guides.
 - Stream playable audio during generation. Studio's Keep take saves the
   portion already rendered.
 - Reuse a healthy ACE worker between songs. Release it on a GPU model switch
